@@ -36,6 +36,7 @@ function route({ session = LOGGED_IN, login, channel = null, emotes }: Replies =
       case 'channel/resolve': return typeof channel === 'function' ? channel() : channel;
       case 'emotes/get': return emotes ? emotes(req) : null;
       case 'chat/send': return { ok: true };
+      case 'auth/logout': return LOGGED_OUT;
       default: throw new Error(`unexpected ${req.type}`);
     }
   });
@@ -284,5 +285,41 @@ describe('App', () => {
     // + after an edit starts empty again.
     fireEvent.click(screen.getByRole('button', { name: 'New combo' }));
     expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('deleting a combo through the row menu removes it from the list and from storage', async () => {
+    await saveCombo({ name: 'hype', text: 'LETS GO', emotes: [] });
+    route();
+    render(<App />);
+    await screen.findByText('hype');
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.queryByText('hype')).toBeNull());
+    expect(Object.keys(fake.sync).filter(k => k.startsWith('combo:'))).toEqual([]);
+  });
+
+  it('Settings shows the login; Refresh my emotes calls emotes/get with force: true and shows "Updated just now"', async () => {
+    route({ emotes: async () => ({ ...emoteList(emote('25', 'Kappa')), fetchedAt: Date.now() }) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(screen.getByText('Logged in as viewer')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh my emotes' }));
+    await waitFor(() => expect(callMock.mock.calls.some(([r]) => r.type === 'emotes/get' && (r as { force?: boolean }).force === true)).toBe(true));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Updated just now'));
+  });
+
+  it('Log out returns to the login-only screen; combos in storage are unchanged', async () => {
+    await saveCombo({ name: 'hype', text: 'LETS GO', emotes: [] });
+    const before = structuredClone(fake.sync);
+    route();
+    const { container } = render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    await screen.findByRole('button', { name: 'Log in with Twitch' });
+    expect(container.textContent).toBe('Log in with Twitch');
+    expect(callsOf('auth/logout')).toHaveLength(1);
+    expect(fake.sync).toEqual(before);
   });
 });

@@ -1,10 +1,12 @@
 import { useRef, useState } from 'preact/hooks';
+import { deleteCombo } from '../shared/comboStore';
 import { call } from '../shared/messages';
 import type { Combo, SendResult } from '../shared/types';
 import { Builder } from './Builder';
 import { ComboList } from './ComboList';
 import { useChannel, useCombos, useEmotes, useSession, useTheme } from './hooks';
-import { BackIcon, GearIcon, PlusIcon } from './icons';
+import { GearIcon, PlusIcon } from './icons';
+import { Settings } from './Settings';
 
 export type Screen = 'list' | 'builder' | 'settings';
 
@@ -15,7 +17,7 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('list');
   // The combo the builder is editing; null for a new one.
   const [editing, setEditing] = useState<Combo | null>(null);
-  const { session, login } = useSession();
+  const { session, login, logout } = useSession();
   const channel = useChannel(session);
   const { combos, error: combosError, reload } = useCombos();
   const { list, byName, loading: emotesLoading, refresh: refreshEmotes } = useEmotes(session, channel);
@@ -32,7 +34,11 @@ export function App() {
     return <Builder key={editing?.id ?? 'new'} combo={editing ?? undefined} list={list} byName={byName}
       theme={theme} emotesLoading={emotesLoading} onDone={() => setScreen('list')} onRefreshEmotes={refreshEmotes} />;
   }
-  if (screen === 'settings') return <Placeholder title="Settings" onBack={() => setScreen('list')} />;
+  if (screen === 'settings') {
+    return <Settings session={session} fetchedAt={list?.fetchedAt ?? null} emotesLoading={emotesLoading}
+      onRefreshEmotes={refreshEmotes} onBack={() => setScreen('list')}
+      onLogout={async () => { await logout(); setScreen('list'); }} />;
+  }
 
   const sendDisabledReason = channel ? null : NO_CHANNEL;
   const onSend = async (combo: Combo): Promise<SendResult> => {
@@ -59,7 +65,6 @@ export function App() {
         </p>
       </header>
       <main class="scroll">
-        {/* Delete is built with the settings screen. */}
         {combosError
           ? (
             <div class="load-error">
@@ -68,7 +73,7 @@ export function App() {
             </div>
           )
           : <ComboList combos={combos} byName={byName} theme={theme} sendDisabledReason={sendDisabledReason}
-              onSend={onSend} onEdit={openBuilder} onDelete={() => {}} />}
+              onSend={onSend} onEdit={openBuilder} onDelete={c => deleteCombo(c.id)} onReload={reload} />}
       </main>
     </div>
   );
@@ -97,22 +102,6 @@ function LoginScreen({ login }: { login: () => Promise<void> }) {
         {pending ? 'Waiting for Twitch…' : 'Log in with Twitch'}
       </button>
       {error && <p role="alert" class="login-note">{error}</p>}
-    </div>
-  );
-}
-
-function Placeholder({ title, onBack }: { title: string; onBack: () => void }) {
-  return (
-    <div class="popup">
-      <header class="header">
-        <div class="header-bar">
-          <button type="button" class="btn btn-icon" aria-label="Back" title="Back" onClick={onBack}>
-            <BackIcon />
-          </button>
-          <h1 class="title">{title}</h1>
-        </div>
-      </header>
-      <main class="scroll" />
     </div>
   );
 }

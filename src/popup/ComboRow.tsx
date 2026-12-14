@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Combo, Emote, SendResult } from '../shared/types';
 import { ComboPreview } from './ComboPreview';
 import type { Theme } from './hooks';
-import { MoreIcon } from './icons';
+import { GripIcon, MoreIcon } from './icons';
 
 export interface ComboRowProps {
   combo: Combo;
@@ -10,8 +10,21 @@ export interface ComboRowProps {
   sendDisabledReason: string | null;
   onSend: () => Promise<SendResult>;
   onEdit: () => void;
-  onDelete: () => void;
+  /** Rejects when the delete fails; the row then stays and says so. */
+  onDelete: () => void | Promise<void>;
+  /** Present only when the list can be reordered: the row then shows a drag handle. */
+  reorder?: RowReorder;
   theme?: Theme;
+}
+
+export interface RowReorder {
+  onDragStart: (e: DragEvent, row: HTMLElement | null) => void;
+  onDragOver: (e: DragEvent) => void;
+  onDrop: (e: DragEvent) => void;
+  onDragEnd: () => void;
+  /** Null at the edge of the list, where there is nowhere to move. */
+  onMoveUp: (() => void) | null;
+  onMoveDown: (() => void) | null;
 }
 
 type Feedback = { kind: 'ok' | 'error'; text: string } | null;
@@ -19,13 +32,18 @@ type Feedback = { kind: 'ok' | 'error'; text: string } | null;
 const FLASH_MS = 1500;
 const UNREACHABLE = "Couldn't reach the extension. Try again.";
 
-export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, onDelete, theme = 'dark' }: ComboRowProps) {
+export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, onDelete, reorder, theme = 'dark' }: ComboRowProps) {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [sending, setSending] = useState(false);
   // A ref, not state: a second click can arrive before the re-render that disables Send.
   const inFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const deleteInFlight = useRef(false);
+  const row = useRef<HTMLLIElement>(null);
 
   useEffect(() => () => { mounted.current = false; clearTimeout(timer.current); }, []);
 
@@ -50,6 +68,21 @@ export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, on
     show(result.ok ? { kind: 'ok', text: 'Sent' } : { kind: 'error', text: result.reason });
   };
 
+  const confirmDelete = async () => {
+    if (deleteInFlight.current) return;
+    deleteInFlight.current = true;
+    setDeleting(true);
+    setDeleteError(false);
+    let failed = false;
+    try { await onDelete(); } catch { failed = true; }
+    deleteInFlight.current = false;
+    if (!mounted.current) return;
+    setDeleting(false);
+    if (failed) setDeleteError(true); else setConfirming(false);
+  };
+
+  const askDelete = () => { setDeleteError(false); setConfirming(true); };
+
   const copy = async () => {
     show(null);
     try {
@@ -61,24 +94,48 @@ export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, on
   };
 
   return (
-    <li class="row">
+    <li class="row" ref={row} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+      {reorder && (
+        <button type="button" class="btn btn-icon row-handle" aria-label="Reorder" title="Drag to reorder"
+          draggable onDragStart={e => reorder.onDragStart(e, row.current)} onDragEnd={reorder.onDragEnd}>
+          <GripIcon />
+        </button>
+      )}
       {combo.name && <div class="row-name">{combo.name}</div>}
       <ComboPreview text={combo.text} snapshot={combo.emotes} byName={byName} theme={theme} />
       <div role="status" class={feedback?.kind === 'error' ? 'row-feedback error' : 'row-feedback'}>
         {feedback?.text}
       </div>
-      <div class="row-actions">
-        <button type="button" class="btn btn-primary" onClick={send}
-          disabled={sendDisabledReason !== null || sending}
-          title={sendDisabledReason ?? undefined} aria-busy={sending || undefined}>Send</button>
-        <button type="button" class="btn btn-quiet" onClick={copy}>Copy</button>
-        <RowMenu onEdit={onEdit} onDelete={onDelete} />
-      </div>
+      {deleteError && <div role="alert" class="row-feedback error">Couldn't delete. Try again.</div>}
+      {confirming ? (
+        <div class="row-actions">
+          <span class="row-confirm-text">Delete this combo?</span>
+          <button type="button" class="btn btn-danger" onClick={confirmDelete} disabled={deleting}>Confirm</button>
+          <button type="button" class="btn btn-quiet" onClick={() => { setConfirming(false); setDeleteError(false); }}
+            disabled={deleting}>Cancel</button>
+        </div>
+      ) : (
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary" onClick={send}
+            disabled={sendDisabledReason !== null || sending}
+            title={sendDisabledReason ?? undefined} aria-busy={sending || undefined}>Send</button>
+          <button type="button" class="btn btn-quiet" onClick={copy}>Copy</button>
+          <RowMenu onEdit={onEdit} onDelete={askDelete}
+            onMoveUp={reorder?.onMoveUp ?? null} onMoveDown={reorder?.onMoveDown ?? null} />
+        </div>
+      )}
     </li>
   );
 }
 
-function RowMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+interface RowMenuProps {
+  onEdit: () => void;
+  onDelete: () => void;
+  onMoveUp: (() => void) | null;
+  onMoveDown: (() => void) | null;
+}
+
+function RowMenu({ onEdit, onDelete, onMoveUp, onMoveDown }: RowMenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -104,6 +161,8 @@ function RowMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => voi
       {open && (
         <div class="menu" role="menu">
           <button type="button" role="menuitem" class="menu-item" onClick={pick(onEdit)}>Edit</button>
+          {onMoveUp && <button type="button" role="menuitem" class="menu-item" onClick={pick(onMoveUp)}>Move up</button>}
+          {onMoveDown && <button type="button" role="menuitem" class="menu-item" onClick={pick(onMoveDown)}>Move down</button>}
           <button type="button" role="menuitem" class="menu-item danger" onClick={pick(onDelete)}>Delete</button>
         </div>
       )}

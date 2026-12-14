@@ -99,6 +99,8 @@ describe('ComboRow', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });

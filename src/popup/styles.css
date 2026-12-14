@@ -75,6 +75,9 @@ body { width: 380px; height: 560px; overflow: hidden; }
 .btn-icon { width: 28px; padding: 0; color: var(--muted); }
 .btn-icon:hover, .btn-icon[aria-expanded="true"] { background: var(--raised); color: var(--text); }
 
+.btn-danger { border-color: var(--danger); color: var(--danger); }
+.btn-danger:not(:disabled):hover { background: var(--raised); }
+
 .btn-large { height: 36px; padding: 0 16px; font-size: 14px; font-weight: 600; }
 
 /* ---------- Header and status line ---------- */
@@ -138,7 +141,12 @@ body { width: 380px; height: 560px; overflow: hidden; }
   border-bottom: 1px solid var(--border);
 }
 
+.row { position: relative; }
 .row:hover { background: var(--raised); }
+
+.row-handle { position: absolute; top: 8px; left: 0; width: 16px; height: 28px; cursor: grab; }
+.row-handle svg { width: 12px; height: 12px; }
+.row-confirm-text { color: var(--danger); font-size: 12px; }
 
 .row-name {
   grid-area: name;
@@ -383,3 +391,14 @@ body { width: 380px; height: 560px; overflow: hidden; }
   padding: 8px 16px;
   border-top: 1px solid var(--border);
 }
+
+/* ---------- List search ---------- */
+.list-search { position: sticky; top: 0; z-index: 1; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+
+/* ---------- Settings ---------- */
+.settings { padding: 16px; }
+.settings-account { margin: 0 0 16px; }
+.settings-section { margin-bottom: 16px; }
+.settings-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.settings-note:empty { margin: 0; }
+.settings-error { margin: 4px 0 0; color: var(--danger); font-size: 12px; }
