@@ -37,5 +37,22 @@ describe('useEmotes', () => {
     expect(callMock).not.toHaveBeenCalled();
     expect(result.current.list).toBeNull();
     expect(result.current.byName).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('loading is true from the start of a request until it settles, resolved or rejected', async () => {
+    let settle!: { resolve: (l: EmoteList) => void; reject: (e: Error) => void };
+    callMock.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    const { result } = renderHook(() => useEmotes(LOGGED_IN, CHANNEL));
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    await act(async () => { settle.reject(new Error('Twitch is down')); });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.list).toBeNull();
+
+    await act(async () => { result.current.refresh(); });
+    expect(result.current.loading).toBe(true);
+    await act(async () => { settle.resolve(LIST); });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.list).toBe(LIST);
   });
 });

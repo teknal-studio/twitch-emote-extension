@@ -252,4 +252,37 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByText(/No combos yet/)).toBeTruthy();
   });
+
+  it('+ opens an empty builder; saving returns to the list, which shows the new combo', async () => {
+    route({ emotes: async () => emoteList(emote('25', 'Kappa')) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New combo' }));
+    expect(screen.getByRole('heading', { name: 'New combo' })).toBeTruthy();
+    const field = screen.getByRole('combobox') as HTMLTextAreaElement;
+    expect(field.value).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Kappa' }));
+    fireEvent.input(screen.getByPlaceholderText('Name (optional)'), { target: { value: 'hype' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('hype')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByAltText('Kappa')).toBeTruthy();
+  });
+
+  it("a row's Edit opens the builder filled with that combo", async () => {
+    await saveCombo({ name: 'hype', text: 'LETS GO', emotes: [] });
+    route();
+    render(<App />);
+    await screen.findByText('hype');
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(screen.getByRole('heading', { name: 'Edit combo' })).toBeTruthy();
+    expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('LETS GO');
+    expect((screen.getByPlaceholderText('Name (optional)') as HTMLInputElement).value).toBe('hype');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('hype')).toBeTruthy();
+
+    // + after an edit starts empty again.
+    fireEvent.click(screen.getByRole('button', { name: 'New combo' }));
+    expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
+  });
 });

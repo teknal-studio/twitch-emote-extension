@@ -72,12 +72,16 @@ export function useCombos(): { combos: Combo[]; error: string | null; reload(): 
   return { combos, error, reload };
 }
 
-/** The viewer's emote list; null while loading or if it can't be fetched. */
+/**
+ * The viewer's emote list; null while loading or if it can't be fetched.
+ * `loading` is true from the start of a request until it settles.
+ */
 export function useEmotes(session: Session | null, channel: Channel | null): {
-  list: EmoteList | null; byName: Map<string, Emote> | null; refresh(): void;
+  list: EmoteList | null; byName: Map<string, Emote> | null; loading: boolean; refresh(): void;
 } {
   const [state, setState] = useState<{ list: EmoteList | null; byName: Map<string, Emote> | null }>(
     { list: null, byName: null });
+  const [loading, setLoading] = useState(false);
   const latest = useRef(0);
   const loggedIn = session?.status === 'loggedIn';
   const userId = loggedIn ? session.userId : null;
@@ -85,13 +89,19 @@ export function useEmotes(session: Session | null, channel: Channel | null): {
 
   const load = useCallback((force: boolean) => {
     const request = ++latest.current;
-    if (userId === null) { setState({ list: null, byName: null }); return; }
+    if (userId === null) { setState({ list: null, byName: null }); setLoading(false); return; }
+    setLoading(true);
     call({ type: 'emotes/get', ...(broadcasterId ? { broadcasterId } : {}), ...(force ? { force } : {}) }).then(
       list => {
         if (request !== latest.current) return;
         setState(list ? { list, byName: new Map(list.emotes.map(e => [e.name, e])) } : { list: null, byName: null });
+        setLoading(false);
       },
-      () => { if (request === latest.current) setState({ list: null, byName: null }); },
+      () => {
+        if (request !== latest.current) return;
+        setState({ list: null, byName: null });
+        setLoading(false);
+      },
     );
   }, [userId, broadcasterId]);
 
@@ -101,7 +111,7 @@ export function useEmotes(session: Session | null, channel: Channel | null): {
   }, [load]);
 
   const refresh = useCallback(() => load(true), [load]);
-  return { ...state, refresh };
+  return { ...state, loading, refresh };
 }
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';

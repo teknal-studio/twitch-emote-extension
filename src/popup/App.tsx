@@ -1,6 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
 import { call } from '../shared/messages';
 import type { Combo, SendResult } from '../shared/types';
+import { Builder } from './Builder';
 import { ComboList } from './ComboList';
 import { useChannel, useCombos, useEmotes, useSession, useTheme } from './hooks';
 import { BackIcon, GearIcon, PlusIcon } from './icons';
@@ -12,17 +13,25 @@ const UNREACHABLE = "Couldn't reach the extension. Try again.";
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('list');
+  // The combo the builder is editing; null for a new one.
+  const [editing, setEditing] = useState<Combo | null>(null);
   const { session, login } = useSession();
   const channel = useChannel(session);
   const { combos, error: combosError, reload } = useCombos();
-  const { byName } = useEmotes(session, channel);
+  const { list, byName, loading: emotesLoading, refresh: refreshEmotes } = useEmotes(session, channel);
   const theme = useTheme();
 
   // Until the worker answers, draw nothing rather than flash the login button.
   if (session === null) return <div class="popup" />;
   if (session.status === 'loggedOut') return <LoginScreen login={login} />;
 
-  if (screen === 'builder') return <Placeholder title="New combo" onBack={() => setScreen('list')} />;
+  const openBuilder = (combo: Combo | null) => { setEditing(combo); setScreen('builder'); };
+
+  if (screen === 'builder') {
+    // The list refreshes itself through onCombosChanged once a save lands.
+    return <Builder key={editing?.id ?? 'new'} combo={editing ?? undefined} list={list} byName={byName}
+      theme={theme} emotesLoading={emotesLoading} onDone={() => setScreen('list')} onRefreshEmotes={refreshEmotes} />;
+  }
   if (screen === 'settings') return <Placeholder title="Settings" onBack={() => setScreen('list')} />;
 
   const sendDisabledReason = channel ? null : NO_CHANNEL;
@@ -41,7 +50,7 @@ export function App() {
         <div class="header-bar">
           <h1 class="title">Emote Combos</h1>
           <button type="button" class="btn btn-icon" aria-label="New combo" title="New combo"
-            onClick={() => setScreen('builder')}><PlusIcon /></button>
+            onClick={() => openBuilder(null)}><PlusIcon /></button>
           <button type="button" class="btn btn-icon" aria-label="Settings" title="Settings"
             onClick={() => setScreen('settings')}><GearIcon /></button>
         </div>
@@ -50,7 +59,7 @@ export function App() {
         </p>
       </header>
       <main class="scroll">
-        {/* Edit and Delete are built with the builder and settings screens. */}
+        {/* Delete is built with the settings screen. */}
         {combosError
           ? (
             <div class="load-error">
@@ -59,7 +68,7 @@ export function App() {
             </div>
           )
           : <ComboList combos={combos} byName={byName} theme={theme} sendDisabledReason={sendDisabledReason}
-              onSend={onSend} onEdit={() => {}} onDelete={() => {}} />}
+              onSend={onSend} onEdit={openBuilder} onDelete={() => {}} />}
       </main>
     </div>
   );
