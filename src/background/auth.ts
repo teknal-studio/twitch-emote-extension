@@ -7,6 +7,8 @@ import { clearTokens, loadTokens, saveTokens, type Tokens } from './tokenStore';
 
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 const REVOKE_TIMEOUT_MS = 5_000;
+// The popup waits on a due refresh before it draws, so a stalled connection must not hold it.
+const REFRESH_TIMEOUT_MS = 10_000;
 const LOGGED_OUT: Session = { status: 'loggedOut' };
 
 // The only module-level state: shared in-flight work. Everything else is in storage.
@@ -94,6 +96,8 @@ async function runRefresh(): Promise<string | null> {
   const tokens = await loadTokens();
   if (!tokens) return null;
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
     response = await fetch(TOKEN_URL, {
       method: 'POST',
@@ -103,9 +107,12 @@ async function runRefresh(): Promise<string | null> {
         refresh_token: tokens.refreshToken,
         client_id: TWITCH_CLIENT_ID,
       }),
+      signal: controller.signal,
     });
   } catch {
-    return null; // offline: keep the tokens and try again later
+    return null; // offline or stalled: keep the tokens and try again later
+  } finally {
+    clearTimeout(timer);
   }
   if (response.status === 400 || response.status === 401) {
     await clearTokens(); // the refresh token is no longer valid

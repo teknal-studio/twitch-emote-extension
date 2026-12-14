@@ -316,3 +316,35 @@ describe('session', () => {
     expect(fake.local.tokens).toBeUndefined();
   });
 });
+
+describe('refresh time limit', () => {
+  it('gives up on a refresh request that never answers after 10 seconds, keeping the tokens', async () => {
+    vi.useFakeTimers();
+    try {
+      await saveTokens(stored());
+      // A stalled connection: the request only ends when it is aborted.
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }));
+      let settled: string | null | undefined;
+      const pending = forceRefresh().then((value) => { settled = value; });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(settled).toBeNull();
+      expect((await loadTokens())?.refreshToken).toBe('old-refresh');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not abort a refresh that answers in time', async () => {
+    await saveTokens(stored());
+    fetchMock.mockImplementation(async () =>
+      json({ access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 14000 }));
+    expect(await forceRefresh()).toBe('new-access');
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(false);
+  });
+});
