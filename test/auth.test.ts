@@ -155,6 +155,56 @@ describe('tokens', () => {
   });
 });
 
+describe('refresh racing logout or login', () => {
+  const refreshBody = { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 14000 };
+  const revokeCalls = () => fetchMock.mock.calls.filter(([url]) => url === REVOKE_URL);
+
+  function holdRefresh() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === REVOKE_URL) return new Response('', { status: 200 });
+      if (url === VALIDATE_URL) return json({ user_id: '99', login: 'other' });
+      const grant = (init!.body as URLSearchParams).get('grant_type');
+      if (grant === 'refresh_token') {
+        await held;
+        return json(refreshBody);
+      }
+      return json({ access_token: 'login-access', refresh_token: 'login-refresh', expires_in: 14000 });
+    });
+    return release;
+  }
+
+  it('a refresh that finishes after logout does not log the viewer back in, and revokes its new token', async () => {
+    await saveTokens(stored({ expiresAt: Date.now() + 1000 }));
+    const release = holdRefresh();
+    const refreshing = getAccessToken();
+    await vi.waitFor(() => expect(tokenRequests()).toHaveLength(1));
+    await logout();
+    release();
+    expect(await refreshing).toBeNull();
+    expect(fake.local.tokens).toBeUndefined();
+    expect(await getSession()).toEqual({ status: 'loggedOut' });
+    const revoked = revokeCalls().map((c) => bodyOf(c).get('token'));
+    expect(revoked).toContain('old-access');
+    expect(revoked).toContain('new-access');
+  });
+
+  it('a refresh that finishes after a new login leaves the new login untouched', async () => {
+    await saveTokens(stored({ expiresAt: Date.now() + 1000 }));
+    const release = holdRefresh();
+    const refreshing = getAccessToken();
+    await vi.waitFor(() => expect(tokenRequests()).toHaveLength(1));
+    redirectWithSentState();
+    expect(await login()).toEqual({ status: 'loggedIn', userId: '99', login: 'other' });
+    release();
+    expect(await refreshing).toBe('login-access');
+    expect(await loadTokens()).toMatchObject({
+      accessToken: 'login-access', refreshToken: 'login-refresh', userId: '99', login: 'other',
+    });
+  });
+});
+
 describe('session', () => {
   it('getSession reads storage, so it survives a module reload', async () => {
     await saveTokens(stored());

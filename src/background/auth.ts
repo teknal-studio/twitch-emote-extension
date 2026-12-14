@@ -111,6 +111,13 @@ async function runRefresh(): Promise<string | null> {
   }
   if (!response.ok) return null;
   const token = (await response.json()) as TokenResponse;
+  // A logout or a new login may have happened while the request was out.
+  const current = await loadTokens();
+  if (!current) {
+    await revokeToken(token.access_token); // logging out must be final
+    return null;
+  }
+  if (current.refreshToken !== tokens.refreshToken) return current.accessToken;
   await saveTokens({
     ...tokens,
     accessToken: token.access_token,
@@ -149,16 +156,20 @@ export async function validate(): Promise<Session> {
   return getSession();
 }
 
+async function revokeToken(token: string): Promise<void> {
+  try {
+    await fetch(REVOKE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: TWITCH_CLIENT_ID, token }),
+    });
+  } catch { /* revoking is best effort */ }
+}
+
 export async function logout(): Promise<Session> {
   const tokens = await loadTokens();
   if (tokens) {
-    try {
-      await fetch(REVOKE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: TWITCH_CLIENT_ID, token: tokens.accessToken }),
-      });
-    } catch { /* revoking is best effort */ }
+    await revokeToken(tokens.accessToken);
   }
   await chrome.storage.local.remove(['tokens', 'emoteCache']);
   return LOGGED_OUT;
