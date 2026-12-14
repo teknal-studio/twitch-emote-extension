@@ -1,4 +1,5 @@
-// Placeholder: replaced in Task 8.
 import { render } from 'preact';
+import { App } from './App';
+import './styles.css';
 
-render(<div>Emote Combos</div>, document.getElementById('app')!);
+render(<App />, document.getElementById('app')!);

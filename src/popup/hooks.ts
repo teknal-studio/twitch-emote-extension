@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { call } from '../shared/messages';
+import { listCombos, onCombosChanged } from '../shared/comboStore';
+import type { Channel, Combo, Emote, EmoteList, Session } from '../shared/types';
+
+export type Theme = 'light' | 'dark';
+
+/** The session as the worker reports it; null until `session/get` answers. */
+export function useSession(): { session: Session | null; login(): Promise<void>; logout(): Promise<void> } {
+  const [session, setSession] = useState<Session | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    call({ type: 'session/get' }).then(
+      s => { if (live) setSession(s); },
+      () => { if (live) setSession({ status: 'loggedOut' }); },
+    );
+    return () => { live = false; };
+  }, []);
+
+  // Both reject with the worker's error so the caller can show it.
+  const login = useCallback(async () => { setSession(await call({ type: 'auth/login' })); }, []);
+  const logout = useCallback(async () => { setSession(await call({ type: 'auth/logout' })); }, []);
+
+  return { session, login, logout };
+}
+
+/** The Twitch channel in the active tab, or null (logged out, not a channel, or lookup failed). */
+export function useChannel(session: Session | null): Channel | null {
+  const [channel, setChannel] = useState<Channel | null>(null);
+  const userId = session?.status === 'loggedIn' ? session.userId : null;
+
+  useEffect(() => {
+    setChannel(null);
+    if (userId === null) return;
+    let live = true;
+    (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return call({ type: 'channel/resolve', url: tab?.url });
+    })().then(
+      c => { if (live) setChannel(c); },
+      () => { if (live) setChannel(null); },
+    );
+    return () => { live = false; };
+  }, [userId]);
+
+  return channel;
+}
+
+/** Saved combos in display order, kept in step with sync storage. */
+export function useCombos(): { combos: Combo[]; reload(): void } {
+  const [combos, setCombos] = useState<Combo[]>([]);
+  const latest = useRef(0);
+
+  const reload = useCallback(() => {
+    const request = ++latest.current;
+    listCombos().then(
+      list => { if (request === latest.current) setCombos(list); },
+      () => {},
+    );
+  }, []);
+
+  useEffect(() => {
+    reload();
+    const off = onCombosChanged(reload);
+    return () => { latest.current++; off(); };
+  }, [reload]);
+
+  return { combos, reload };
+}
+
+/** The viewer's emote list; null while loading or if it can't be fetched. */
+export function useEmotes(session: Session | null, channel: Channel | null): {
+  list: EmoteList | null; byName: Map<string, Emote> | null; refresh(): void;
+} {
+  const [state, setState] = useState<{ list: EmoteList | null; byName: Map<string, Emote> | null }>(
+    { list: null, byName: null });
+  const latest = useRef(0);
+  const loggedIn = session?.status === 'loggedIn';
+  const userId = loggedIn ? session.userId : null;
+  const broadcasterId = channel?.id;
+
+  const load = useCallback((force: boolean) => {
+    const request = ++latest.current;
+    if (userId === null) { setState({ list: null, byName: null }); return; }
+    call({ type: 'emotes/get', ...(broadcasterId ? { broadcasterId } : {}), ...(force ? { force } : {}) }).then(
+      list => {
+        if (request !== latest.current) return;
+        setState(list ? { list, byName: new Map(list.emotes.map(e => [e.name, e])) } : { list: null, byName: null });
+      },
+      () => { if (request === latest.current) setState({ list: null, byName: null }); },
+    );
+  }, [userId, broadcasterId]);
+
+  useEffect(() => {
+    load(false);
+    return () => { latest.current++; };
+  }, [load]);
+
+  const refresh = useCallback(() => load(true), [load]);
+  return { ...state, refresh };
+}
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+/** Follows the system colour scheme; dark when it can't be read. */
+export function useTheme(): Theme {
+  const [theme, setTheme] = useState<Theme>(() =>
+    typeof matchMedia === 'function' && !matchMedia(DARK_QUERY).matches ? 'light' : 'dark');
+
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia(DARK_QUERY);
+    const update = () => setTheme(query.matches ? 'dark' : 'light');
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  return theme;
+}
