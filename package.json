@@ -8,12 +8,15 @@
   },
   "type": "module",
   "dependencies": {
+    "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
+    "@fontsource/chakra-petch": "^5.3.1",
     "preact": "^11.3.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "@testing-library/preact": "^3.2.6",
     "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
     "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

@@ -195,10 +195,12 @@ describe('getEmotes', () => {
   });
 
   it('if a refetch fails and a cache exists, returns the stale cache', async () => {
-    const stale: EmoteList = { emotes: [], owners: {}, template: 'T', fetchedAt: 1 };
+    // Two hours old, so a refetch is due: the fixture must not count as fresh.
+    const stale: EmoteList = { emotes: [], owners: {}, template: 'T', fetchedAt: Date.now() - 2 * 3_600_000 };
     fake.local.emoteCache = { userId: '42', list: stale };
     fetchMock.mockResolvedValue(json({}, 500));
     expect(await getEmotes({})).toEqual(stale);
+    expect(fetchMock).toHaveBeenCalled();
   });
 
   it('returns the stale cache when the token refresh cannot reach Twitch', async () => {
