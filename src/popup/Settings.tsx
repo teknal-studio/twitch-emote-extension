@@ -9,6 +9,8 @@ export interface SettingsProps {
   /** When the emote list was fetched (ms); null when there is no list. */
   fetchedAt: number | null;
   emotesLoading: boolean;
+  /** The last emote request failed. */
+  emotesError: boolean;
   onBack: () => void;
 }
 
@@ -20,7 +22,9 @@ function updatedText(fetchedAt: number | null, now: number): string {
   return `Updated ${Math.floor(minutes / 60)} h ago`;
 }
 
-export function Settings({ session, onLogout, onRefreshEmotes, fetchedAt, emotesLoading, onBack }: SettingsProps) {
+export function Settings({
+  session, onLogout, onRefreshEmotes, fetchedAt, emotesLoading, emotesError, onBack,
+}: SettingsProps) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState(false);
   // A ref, not state: a second click can arrive before the re-render that disables the button.
@@ -55,7 +59,11 @@ export function Settings({ session, onLogout, onRefreshEmotes, fetchedAt, emotes
             aria-busy={emotesLoading || undefined}>
             {emotesLoading ? 'Refreshing…' : 'Refresh my emotes'}
           </button>
-          <p role="status" class="settings-note">{emotesLoading ? '' : updatedText(fetchedAt, Date.now())}</p>
+          <p role="status" class="settings-note">
+            {emotesLoading || (emotesError && fetchedAt === null) ? '' : updatedText(fetchedAt, Date.now())}
+          </p>
+          {emotesError && !emotesLoading
+            && <p role="alert" class="settings-error">Couldn't refresh your emotes. Try again.</p>}
         </section>
         <section class="settings-section">
           <button type="button" class="btn btn-quiet" onClick={logout} disabled={loggingOut}>Log out</button>

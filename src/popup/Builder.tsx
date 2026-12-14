@@ -96,11 +96,14 @@ export function Builder({ combo, list, byName, theme, emotesLoading, onDone, onR
     setError(null);
   };
 
+  /** The caret as the field has it now; the tracked state can lag behind it. */
+  const caretNow = () => field.current?.selectionStart ?? caret;
+
   /** Swap the partial word before the caret for the chosen emote and a space. */
-  const choose = (emoteName: string) => {
-    const start = caret - wordBefore(text, caret).length;
+  const choose = (emoteName: string, at = caretNow()) => {
+    const start = at - wordBefore(text, at).length;
     const head = text.slice(0, start) + emoteName + ' ';
-    replaceText(head + text.slice(caret), head.length);
+    replaceText(head + text.slice(at), head.length);
   };
 
   const append = (emoteName: string) => {
@@ -109,13 +112,17 @@ export function Builder({ combo, list, byName, theme, emotesLoading, onDone, onR
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (open) {
-      const n = matches.length;
+    if (e.isComposing) return; // an IME is composing: its keys are not ours
+    const at = (e.currentTarget as HTMLTextAreaElement).selectionStart;
+    const current = at === caret ? matches : dismissed ? [] : suggest(wordBefore(text, at), byName);
+    if (current.length > 0) {
+      const n = current.length;
+      const highlighted = Math.min(active, n - 1);
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive((highlighted + 1) % n); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setActive((highlighted - 1 + n) % n); return; }
       if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
-        choose(matches[highlighted]);
+        choose(current[highlighted], at);
         return;
       }
       if (e.key === 'Escape') { e.preventDefault(); setDismissed(true); return; }

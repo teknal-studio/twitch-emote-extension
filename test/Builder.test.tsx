@@ -118,6 +118,25 @@ describe('Builder', () => {
     expect(field.value).toBe('KappaPride LUL Ka');
   });
 
+  it('Enter during IME composition does nothing: no suggestion is picked', () => {
+    const { field } = renderBuilder();
+    type(field, 'Kap');
+    expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true);
+    expect(field.value).toBe('Kap');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    fireEvent.keyDown(field, { key: 'ArrowDown', isComposing: true });
+    expect(screen.getByRole('option', { name: 'Kappa' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('Enter chooses for the word at the field\'s caret at that moment', () => {
+    const { field } = renderBuilder();
+    type(field, 'Kap LU', 3);
+    // The caret moves without an event the builder tracks.
+    field.setSelectionRange(6, 6);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field.value).toBe('Kap LUL ');
+  });
+
   it('Enter with the autocomplete closed does not add a newline', () => {
     const { field } = renderBuilder();
     type(field, 'hello');
@@ -196,6 +215,17 @@ describe('Builder', () => {
     expect(field.value).toBe('Kappa GG');
     expect(name.value).toBe('hype');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a write-rate failure shows "Saving too fast. Wait a moment and try again."', async () => {
+    const onDone = vi.fn();
+    const { field } = renderBuilder({ onDone });
+    type(field, 'Kappa GG');
+    fake.failNextSyncSet('This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.');
+    save();
+    expect((await screen.findByRole('alert')).textContent).toBe('Saving too fast. Wait a moment and try again.');
+    expect(onDone).not.toHaveBeenCalled();
+    expect(field.value).toBe('Kappa GG');
   });
 
   it('any other save failure shows "Couldn\'t save. Try again." and keeps the form', async () => {

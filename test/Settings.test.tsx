@@ -7,7 +7,7 @@ afterEach(cleanup);
 const renderSettings = (props: Partial<SettingsProps> = {}) =>
   render(<Settings session={{ status: 'loggedIn', userId: 'u1', login: 'viewer' }}
     onLogout={() => Promise.resolve()} onRefreshEmotes={() => {}} fetchedAt={Date.now()}
-    emotesLoading={false} onBack={() => {}} {...props} />);
+    emotesLoading={false} emotesError={false} onBack={() => {}} {...props} />);
 
 describe('Settings', () => {
   it('shows "Logged in as <login>", "Log out" and "Refresh my emotes"', () => {
@@ -31,7 +31,7 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh my emotes' }));
     expect(onRefreshEmotes).toHaveBeenCalledTimes(1);
     rerender(<Settings session={{ status: 'loggedIn', userId: 'u1', login: 'viewer' }} onLogout={() => Promise.resolve()}
-      onRefreshEmotes={onRefreshEmotes} fetchedAt={Date.now()} emotesLoading={true} onBack={() => {}} />);
+      onRefreshEmotes={onRefreshEmotes} fetchedAt={Date.now()} emotesLoading={true} emotesError={false} onBack={() => {}} />);
     const busy = screen.getByRole('button', { name: 'Refreshing…' }) as HTMLButtonElement;
     expect(busy.disabled).toBe(true);
   });
@@ -46,6 +46,25 @@ describe('Settings', () => {
     cleanup();
     renderSettings({ fetchedAt: now - 3 * 3_600_000 });
     expect(screen.getByRole('status').textContent).toBe('Updated 3 h ago');
+  });
+
+  it('a failed refresh shows "Couldn\'t refresh your emotes. Try again." as an alert, not "Emotes not loaded"', () => {
+    renderSettings({ emotesError: true, fetchedAt: null });
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't refresh your emotes. Try again.");
+    expect(screen.queryByText('Emotes not loaded')).toBeNull();
+    cleanup();
+    renderSettings({ emotesError: true, fetchedAt: Date.now() - 5 * 60_000 });
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't refresh your emotes. Try again.");
+    expect(screen.getByRole('status').textContent).toBe('Updated 5 min ago');
+  });
+
+  it('no alert while refreshing or when the last refresh worked', () => {
+    renderSettings({ emotesError: true, emotesLoading: true });
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    renderSettings({ emotesError: false, fetchedAt: null });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Emotes not loaded');
   });
 
   it('Log out calls onLogout once even on a double click', () => {

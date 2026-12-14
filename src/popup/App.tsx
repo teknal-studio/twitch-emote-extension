@@ -12,15 +12,19 @@ export type Screen = 'list' | 'builder' | 'settings';
 
 const NO_CHANNEL = 'Open a Twitch channel to send';
 const UNREACHABLE = "Couldn't reach the extension. Try again.";
+/** The worker's reason when it has no login to send with. */
+const NOT_LOGGED_IN = 'Log in to send';
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('list');
   // The combo the builder is editing; null for a new one.
   const [editing, setEditing] = useState<Combo | null>(null);
-  const { session, login, logout } = useSession();
+  const { session, login, logout, recheck } = useSession();
   const channel = useChannel(session);
   const { combos, error: combosError, reload } = useCombos();
-  const { list, byName, loading: emotesLoading, refresh: refreshEmotes } = useEmotes(session, channel);
+  // A null emote list for a logged-in session means the worker has no login: ask again, maybe show the login screen.
+  const { list, byName, loading: emotesLoading, error: emotesError, refresh: refreshEmotes } =
+    useEmotes(session, channel, recheck);
   const theme = useTheme();
 
   // Until the worker answers, draw nothing rather than flash the login button.
@@ -36,6 +40,7 @@ export function App() {
   }
   if (screen === 'settings') {
     return <Settings session={session} fetchedAt={list?.fetchedAt ?? null} emotesLoading={emotesLoading}
+      emotesError={emotesError}
       onRefreshEmotes={refreshEmotes} onBack={() => setScreen('list')}
       onLogout={async () => { await logout(); setScreen('list'); }} />;
   }
@@ -43,11 +48,14 @@ export function App() {
   const sendDisabledReason = channel ? null : NO_CHANNEL;
   const onSend = async (combo: Combo): Promise<SendResult> => {
     if (!channel) return { ok: false, reason: NO_CHANNEL };
+    let result: SendResult;
     try {
-      return await call({ type: 'chat/send', broadcasterId: channel.id, text: combo.text });
+      result = await call({ type: 'chat/send', broadcasterId: channel.id, text: combo.text });
     } catch {
       return { ok: false, reason: UNREACHABLE };
     }
+    if (!result.ok && result.reason === NOT_LOGGED_IN) void recheck();
+    return result;
   };
 
   return (

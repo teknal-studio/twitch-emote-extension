@@ -136,6 +136,21 @@ describe('comboStore', () => {
     expect(err.message).toBe('disk on fire');
   });
 
+  it.each([
+    'This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.',
+    'This request exceeds the MAX_WRITE_OPERATIONS_PER_HOUR quota.',
+  ])('a write-rate failure (%s) rejects with kind "rate"', async (message) => {
+    fake.failNextSyncSet(message);
+    await expect(saveCombo({ text: 'LUL', emotes: [] })).rejects.toMatchObject({
+      kind: 'rate', message: 'Saving too fast. Wait a moment and try again.',
+    });
+  });
+
+  it('a QUOTA_BYTES failure is kind "quota"', async () => {
+    fake.failNextSyncSet('This request exceeds the QUOTA_BYTES quota.');
+    await expect(saveCombo({ text: 'LUL', emotes: [] })).rejects.toMatchObject({ kind: 'quota' });
+  });
+
   it('onCombosChanged fires for a sync change to a combo key and not for a local change', async () => {
     const cb = vi.fn();
     onCombosChanged(cb);

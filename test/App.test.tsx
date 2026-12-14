@@ -163,6 +163,54 @@ describe('App', () => {
     expect(await screen.findByText("Couldn't reach the extension. Try again.")).toBeTruthy();
   });
 
+  it('a chat/send answered "Log in to send" re-checks the session and shows the login-only screen when it ended', async () => {
+    await saveCombo({ text: 'LETS GO', emotes: [] });
+    route({ channel: CHANNEL, emotes: async () => emoteList(emote('25', 'Kappa')) });
+    const routed = callMock.getMockImplementation()!;
+    let ended = false;
+    callMock.mockImplementation(async (req: AnyRequest) => {
+      if (req.type === 'chat/send') { ended = true; return { ok: false, reason: 'Log in to send' }; }
+      if (req.type === 'session/get' && ended) return LOGGED_OUT;
+      return routed(req);
+    });
+    const { container } = render(<App />);
+    await screen.findByText('Sending to: SomeChannel');
+    expect(callsOf('session/get')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('button', { name: 'Log in with Twitch' });
+    expect(container.textContent).toBe('Log in with Twitch');
+    expect(callsOf('session/get')).toHaveLength(2);
+  });
+
+  it('another failed send does not re-check the session', async () => {
+    await saveCombo({ text: 'LETS GO', emotes: [] });
+    route({ channel: CHANNEL, emotes: async () => emoteList(emote('25', 'Kappa')) });
+    const routed = callMock.getMockImplementation()!;
+    callMock.mockImplementation(async (req: AnyRequest) =>
+      req.type === 'chat/send' ? { ok: false, reason: "Couldn't reach Twitch" } : routed(req));
+    render(<App />);
+    await screen.findByText('Sending to: SomeChannel');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText("Couldn't reach Twitch")).toBeTruthy();
+    expect(callsOf('session/get')).toHaveLength(1);
+  });
+
+  it('an emotes/get answered null while logged in re-checks the session and shows the login-only screen when it ended', async () => {
+    await saveCombo({ name: 'hype', text: 'LETS GO', emotes: [] });
+    route({ channel: CHANNEL });
+    const routed = callMock.getMockImplementation()!;
+    let asked = 0;
+    callMock.mockImplementation(async (req: AnyRequest) => {
+      if (req.type === 'session/get') return ++asked === 1 ? LOGGED_IN : LOGGED_OUT;
+      if (req.type === 'emotes/get') return null;
+      return routed(req);
+    });
+    const { container } = render(<App />);
+    await screen.findByRole('button', { name: 'Log in with Twitch' });
+    expect(container.textContent).toBe('Log in with Twitch');
+    expect(asked).toBeGreaterThanOrEqual(2);
+  });
+
   it('no combos and logged in: shows the prompt pointing at +', async () => {
     route();
     render(<App />);
@@ -308,6 +356,24 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh my emotes' }));
     await waitFor(() => expect(callMock.mock.calls.some(([r]) => r.type === 'emotes/get' && (r as { force?: boolean }).force === true)).toBe(true));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Updated just now'));
+  });
+
+  it('a failed Refresh my emotes shows "Couldn\'t refresh your emotes. Try again." and keeps the list', async () => {
+    await saveCombo({ text: 'Kappa', emotes: [] });
+    let fail = false;
+    route({ emotes: async () => {
+      if (fail) throw new Error('Twitch is down');
+      return { ...emoteList(emote('25', 'Kappa')), fetchedAt: Date.now() };
+    } });
+    render(<App />);
+    await waitFor(() => expect(srcOf(screen.getByAltText('Kappa'))).toContain('/25/'));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fail = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh my emotes' }));
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't refresh your emotes. Try again.");
+    expect(screen.getByRole('status').textContent).toBe('Updated just now');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(srcOf(await screen.findByAltText('Kappa'))).toContain('/25/');
   });
 
   it('Log out returns to the login-only screen; combos in storage are unchanged', async () => {

@@ -5,12 +5,13 @@ import type { Combo, EmoteRef } from './types';
 const ITEM_PREFIX = 'combo:';
 const ORDER_KEY = 'comboOrder';
 
-export type ComboErrorKind = 'empty' | 'tooLong' | 'quota';
+export type ComboErrorKind = 'empty' | 'tooLong' | 'quota' | 'rate';
 
 const MESSAGES: Record<ComboErrorKind, string> = {
   empty: 'Add at least one emote or word',
   tooLong: `This combo is over ${MAX_MESSAGE_LENGTH} characters`,
   quota: 'Chrome sync storage is full. Delete a combo and try again.',
+  rate: 'Saving too fast. Wait a moment and try again.',
 };
 
 export class ComboError extends Error {
@@ -61,7 +62,11 @@ async function setSync(items: Record<string, unknown>): Promise<void> {
   try {
     await chrome.storage.sync.set(items);
   } catch (e) {
-    if (e instanceof Error && /quota/i.test(e.message)) throw new ComboError('quota');
+    if (e instanceof Error) {
+      // Chrome's write-rate errors also say "quota": MAX_WRITE_OPERATIONS_PER_MINUTE / _PER_HOUR.
+      if (e.message.includes('MAX_WRITE_OPERATIONS')) throw new ComboError('rate');
+      if (/quota/i.test(e.message)) throw new ComboError('quota'); // QUOTA_BYTES, QUOTA_BYTES_PER_ITEM, …
+    }
     throw e;
   }
 }
