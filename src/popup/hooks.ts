@@ -47,16 +47,19 @@ export function useChannel(session: Session | null): Channel | null {
   return channel;
 }
 
-/** Saved combos in display order, kept in step with sync storage. */
-export function useCombos(): { combos: Combo[]; reload(): void } {
+const LOAD_FAILED = "Couldn't load your combos.";
+
+/** Saved combos in display order, kept in step with sync storage. `error` is set when a read fails. */
+export function useCombos(): { combos: Combo[]; error: string | null; reload(): void } {
   const [combos, setCombos] = useState<Combo[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
 
   const reload = useCallback(() => {
     const request = ++latest.current;
     listCombos().then(
-      list => { if (request === latest.current) setCombos(list); },
-      () => {},
+      list => { if (request === latest.current) { setCombos(list); setError(null); } },
+      () => { if (request === latest.current) setError(LOAD_FAILED); },
     );
   }, []);
 
@@ -66,7 +69,7 @@ export function useCombos(): { combos: Combo[]; reload(): void } {
     return () => { latest.current++; off(); };
   }, [reload]);
 
-  return { combos, reload };
+  return { combos, error, reload };
 }
 
 /** The viewer's emote list; null while loading or if it can't be fetched. */

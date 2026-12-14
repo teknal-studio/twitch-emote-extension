@@ -4,7 +4,7 @@ import { installChromeFake, type ChromeFake } from './chromeFake';
 import { App } from '../src/popup/App';
 import { saveCombo } from '../src/shared/comboStore';
 import { call } from '../src/shared/messages';
-import type { Channel, Session } from '../src/shared/types';
+import type { Channel, Emote, EmoteList, Session } from '../src/shared/types';
 
 vi.mock('../src/shared/messages', () => ({ call: vi.fn() }));
 type AnyRequest = { type: string; broadcasterId?: string };
@@ -17,18 +17,24 @@ const CHANNEL: Channel = { login: 'somechannel', id: 'b42', displayName: 'SomeCh
 interface Replies {
   session?: Session | Promise<Session>;
   login?: () => Promise<Session>;
-  channel?: Channel | null;
+  channel?: Channel | null | (() => Promise<Channel | null>);
+  emotes?: (req: AnyRequest) => Promise<EmoteList | null>;
 }
+
+const emote = (id: string, name: string): Emote =>
+  ({ id, name, type: 'globals', ownerId: '0', formats: ['static'], themes: ['dark'], scales: ['2.0'] });
+const emoteList = (...emotes: Emote[]): EmoteList => ({ emotes, owners: {}, template: '', fetchedAt: 0 });
+const srcOf = (img: HTMLElement) => img.getAttribute('src') ?? '';
 
 let fake: ChromeFake;
 
-function route({ session = LOGGED_IN, login, channel = null }: Replies = {}) {
+function route({ session = LOGGED_IN, login, channel = null, emotes }: Replies = {}) {
   callMock.mockImplementation(async (req: AnyRequest) => {
     switch (req.type) {
       case 'session/get': return session;
       case 'auth/login': return login ? login() : LOGGED_IN;
-      case 'channel/resolve': return channel;
-      case 'emotes/get': return null;
+      case 'channel/resolve': return typeof channel === 'function' ? channel() : channel;
+      case 'emotes/get': return emotes ? emotes(req) : null;
       case 'chat/send': return { ok: true };
       default: throw new Error(`unexpected ${req.type}`);
     }
@@ -66,7 +72,12 @@ describe('App', () => {
     // Native clicks, not fireEvent: no act() flush between them, as with a real double click.
     button.click();
     button.click();
-    await screen.findByText('Waiting for Twitch…');
+    // The button's own label is the status: no separate status element.
+    await waitFor(() => expect(button.textContent).toBe('Waiting for Twitch…'));
+    expect(screen.getByRole('button', { name: 'Waiting for Twitch…' })).toBe(button);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(document.body.textContent).toBe('Waiting for Twitch…');
     fireEvent.click(button);
     expect(callsOf('auth/login')).toHaveLength(1);
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -87,6 +98,7 @@ describe('App', () => {
     fireEvent.click(button);
     expect(await screen.findByText('The login window was closed')).toBeTruthy();
     expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(button.textContent).toBe('Log in with Twitch');
   });
 
   it('on open, shows the list when session/get says loggedIn (login finished while the popup was closed)', async () => {
@@ -164,6 +176,71 @@ describe('App', () => {
     await act(async () => { await saveCombo({ name: 'gg', text: 'GG', emotes: [] }); });
     expect(await screen.findByText('gg')).toBeTruthy();
     expect(screen.queryByText(/No combos yet/)).toBeNull();
+  });
+
+  it('a failed combo load shows "Couldn\'t load your combos." with Try again, not the empty prompt', async () => {
+    const realGet = fake.chrome.storage.sync.get;
+    fake.chrome.storage.sync.get = vi.fn(() => Promise.reject(new Error('sync unavailable'))) as never;
+    route();
+    render(<App />);
+    expect(await screen.findByText("Couldn't load your combos.")).toBeTruthy();
+    expect(screen.queryByText(/No combos yet/)).toBeNull();
+
+    fake.chrome.storage.sync.get = realGet;
+    fake.sync['combo:x'] = { id: 'x', name: 'gg', text: 'GG', emotes: [], createdAt: 1, updatedAt: 1 };
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('gg')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your combos.")).toBeNull();
+  });
+
+  it('a late reply from the first emotes/get does not overwrite the second', async () => {
+    await saveCombo({ text: 'LUL', emotes: [{ name: 'LUL', id: 'snap', animated: false }] });
+    let resolveFirst!: (l: EmoteList) => void;
+    route({
+      channel: CHANNEL,
+      emotes: req => req.broadcasterId
+        ? Promise.resolve(emoteList(emote('fresh', 'LUL')))
+        : new Promise<EmoteList>(r => { resolveFirst = r; }),
+    });
+    render(<App />);
+    await waitFor(() => expect(srcOf(screen.getByAltText('LUL'))).toContain('/fresh/'));
+    expect(callsOf('emotes/get')[0][0].broadcasterId).toBeUndefined();
+    await act(async () => {
+      resolveFirst(emoteList(emote('stale', 'LUL')));
+      await new Promise(r => setTimeout(r, 0)); // let the late reply land
+    });
+    expect(srcOf(screen.getByAltText('LUL'))).toContain('/fresh/');
+  });
+
+  it('with an emote list, previews use the live emotes and mark ones no longer owned', async () => {
+    await saveCombo({ text: 'Kappa subHype', emotes: [
+      { name: 'Kappa', id: 'snapKappa', animated: false }, { name: 'subHype', id: 'snapHype', animated: false }] });
+    route({ channel: CHANNEL, emotes: async () => emoteList(emote('liveKappa', 'Kappa')) });
+    render(<App />);
+    await waitFor(() => expect(srcOf(screen.getByAltText('Kappa'))).toContain('/liveKappa/'));
+    expect(screen.getByAltText('subHype').getAttribute('title')).toBe('You may no longer have this emote: subHype');
+  });
+
+  it('a rejected emotes/get falls back to the snapshot, with nothing marked missing', async () => {
+    await saveCombo({ text: 'Kappa subHype', emotes: [
+      { name: 'Kappa', id: 'snapKappa', animated: false }, { name: 'subHype', id: 'snapHype', animated: false }] });
+    route({ channel: CHANNEL, emotes: () => Promise.reject(new Error('Twitch is down')) });
+    render(<App />);
+    await screen.findByText('Sending to: SomeChannel');
+    await waitFor(() => expect(callsOf('emotes/get').length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(srcOf(screen.getByAltText('Kappa'))).toContain('/snapKappa/');
+    expect(screen.getByAltText('Kappa').getAttribute('title')).toBe('Kappa');
+    expect(screen.getByAltText('subHype').getAttribute('title')).toBe('subHype');
+  });
+
+  it('a rejected channel/resolve gives no channel', async () => {
+    await saveCombo({ text: 'LETS GO', emotes: [] });
+    route({ channel: () => Promise.reject(new Error('lookup failed')) });
+    render(<App />);
+    await waitFor(() => expect(callsOf('channel/resolve')).toHaveLength(1));
+    expect(await screen.findByText('Open a Twitch channel to send')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('+ and the gear switch screens, and Back returns to the list', async () => {

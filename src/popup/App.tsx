@@ -14,7 +14,7 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('list');
   const { session, login } = useSession();
   const channel = useChannel(session);
-  const { combos } = useCombos();
+  const { combos, error: combosError, reload } = useCombos();
   const { byName } = useEmotes(session, channel);
   const theme = useTheme();
 
@@ -51,8 +51,15 @@ export function App() {
       </header>
       <main class="scroll">
         {/* Edit and Delete are built with the builder and settings screens. */}
-        <ComboList combos={combos} byName={byName} theme={theme} sendDisabledReason={sendDisabledReason}
-          onSend={onSend} onEdit={() => {}} onDelete={() => {}} />
+        {combosError
+          ? (
+            <div class="load-error">
+              <p>{combosError}</p>
+              <button type="button" class="btn btn-quiet" onClick={reload}>Try again</button>
+            </div>
+          )
+          : <ComboList combos={combos} byName={byName} theme={theme} sendDisabledReason={sendDisabledReason}
+              onSend={onSend} onEdit={() => {}} onDelete={() => {}} />}
       </main>
     </div>
   );
@@ -78,10 +85,9 @@ function LoginScreen({ login }: { login: () => Promise<void> }) {
   return (
     <div class="popup login">
       <button type="button" class="btn btn-primary btn-large" onClick={start} disabled={pending}>
-        Log in with Twitch
+        {pending ? 'Waiting for Twitch…' : 'Log in with Twitch'}
       </button>
-      {pending && <p role="status" class="login-note">Waiting for Twitch…</p>}
-      {error && <p role="alert" class="login-note error">{error}</p>}
+      {error && <p role="alert" class="login-note">{error}</p>}
     </div>
   );
 }
