@@ -5,8 +5,18 @@
   "description": "Save Twitch emote combos and send or copy them from the toolbar.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlndX25JJPh0DmDKsJ6vGiHAp3AfdVOQ5Ks3HFBUv16t7zhcFRtdMOv9XWDGVw+H0D0XM40y+dJTbOY0SP0j7a2yDrQidLOSQn1wH9uQQe18oTAlrsx1A8YVZ+/QMyFwuoOljEGw6jaw9MLr5fknWTITieeFvClWqjx3tgSvFgK6QUPO4BPJ5LJEmp40Ia2FwcwLUV1ZTHC0cL5A6OGqb3nwpLnrFe0E/vnFHpbgG4KDRZo//g2VqGgM/StSdO/QqCjgqrIue1C2DmVcFspw4tFseKUYhhxTD/Ggsy/CDBrIp0LvAMpFnlbysHoww5nWB4W8b9NdIoU7gklE4MasWcwIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "action": {
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   },
   "background": {
     "service_worker": "background.js",

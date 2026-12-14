@@ -26,8 +26,22 @@ describe('manifest', () => {
   it('is Manifest V3 with a module worker and the popup as its only page', () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background).toEqual({ service_worker: 'background.js', type: 'module' });
-    expect(manifest.action).toEqual({ default_popup: 'popup.html' });
+    expect(manifest.action.default_popup).toBe('popup.html');
+    expect(Object.keys(manifest.action).sort()).toEqual(['default_icon', 'default_popup']);
     expect(manifest.content_security_policy).toBeUndefined();
+  });
+
+  it('ships a square PNG of the stated size for every icon it names', () => {
+    expect(Object.keys(manifest.icons)).toEqual(['16', '32', '48', '128']);
+    expect(Object.keys(manifest.action.default_icon)).toEqual(['16', '32']);
+    const named = { ...manifest.icons, ...manifest.action.default_icon };
+    for (const [size, path] of Object.entries(named)) {
+      expect(path).toBe(`icons/icon-${size}.png`);
+      const file = readFileSync(`public/${path}`);
+      expect(file.subarray(1, 4).toString('ascii')).toBe('PNG');
+      expect(file.readUInt32BE(16)).toBe(Number(size));
+      expect(file.readUInt32BE(20)).toBe(Number(size));
+    }
   });
 
   it('pins the extension ID and states the Chrome version the login relies on', () => {
