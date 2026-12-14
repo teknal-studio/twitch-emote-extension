@@ -113,6 +113,35 @@ describe('ComboList reorder', () => {
     await waitFor(async () => expect(await stored()).toEqual([c, a, b]));
   });
 
+  it('while dragging, the row under the pointer shows where the combo will land', async () => {
+    const combos = await seed();
+    renderList({ combos });
+    const handles = screen.getAllByRole('button', { name: 'Reorder' });
+    // Dragging the last row up: it lands before the row it is over.
+    fireEvent.dragStart(handles[2]);
+    expect(rows()[2].classList.contains('dragging')).toBe(true);
+    fireEvent.dragOver(rows()[0]);
+    expect(rows()[0].classList.contains('drop-before')).toBe(true);
+    fireEvent.dragOver(rows()[1]);
+    expect(rows()[0].classList.contains('drop-before')).toBe(false);
+    expect(rows()[1].classList.contains('drop-before')).toBe(true);
+    // Over itself there is nowhere to move.
+    fireEvent.dragOver(rows()[2]);
+    expect(rows().some(r => /drop-/.test(r.className))).toBe(false);
+    fireEvent.dragEnd(handles[2]);
+    expect(rows().some(r => /drop-|dragging/.test(r.className))).toBe(false);
+  });
+
+  it('dragging a row down shows the landing spot after the row it is over, cleared on drop', async () => {
+    const combos = await seed();
+    renderList({ combos });
+    fireEvent.dragStart(screen.getAllByRole('button', { name: 'Reorder' })[0]);
+    fireEvent.dragOver(rows()[2]);
+    expect(rows()[2].classList.contains('drop-after')).toBe(true);
+    fireEvent.drop(rows()[2]);
+    expect(rows().some(r => /drop-|dragging/.test(r.className))).toBe(false);
+  });
+
   it('a failed reorder calls onReload to restore the stored order', async () => {
     const combos = await seed();
     const onReload = vi.fn();

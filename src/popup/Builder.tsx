@@ -162,7 +162,7 @@ export function Builder({ combo, list, byName, theme, emotesLoading, onDone, onR
           <button type="button" class="btn btn-icon" aria-label="Back" title="Back" onClick={onDone}>
             <BackIcon />
           </button>
-          <h1 class="title">{combo ? 'Edit combo' : 'New combo'}</h1>
+          <h1 class="title">{combo ? 'Edit Combo' : 'New Combo'}</h1>
         </div>
       </header>
 

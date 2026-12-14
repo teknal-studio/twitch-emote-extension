@@ -63,8 +63,9 @@ export function App() {
       <header class="header">
         <div class="header-bar">
           <h1 class="title">Emote Combos</h1>
-          <button type="button" class="btn btn-icon" aria-label="New combo" title="New combo"
-            onClick={() => openBuilder(null)}><PlusIcon /></button>
+          <button type="button" class="btn btn-accent" onClick={() => openBuilder(null)}>
+            <PlusIcon />New Combo
+          </button>
           <button type="button" class="btn btn-icon" aria-label="Settings" title="Settings"
             onClick={() => setScreen('settings')}><GearIcon /></button>
         </div>

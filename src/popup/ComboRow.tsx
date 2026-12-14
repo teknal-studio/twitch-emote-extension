@@ -22,6 +22,10 @@ export interface RowReorder {
   onDragOver: (e: DragEvent) => void;
   onDrop: (e: DragEvent) => void;
   onDragEnd: () => void;
+  /** This row is the one being dragged. */
+  dragging: boolean;
+  /** Where the dragged combo will land relative to this row, while the pointer is over it. */
+  dropHint: 'before' | 'after' | null;
   /** Null at the edge of the list, where there is nowhere to move. */
   onMoveUp: (() => void) | null;
   onMoveDown: (() => void) | null;
@@ -47,7 +51,7 @@ export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, on
 
   useEffect(() => () => { mounted.current = false; clearTimeout(timer.current); }, []);
 
-  // "Sent" and "Copied" fade on their own; a refusal stays until the next action.
+  // A success flashes over the row and fades on its own; a refusal stays in the row until the next action.
   const show = (next: Feedback) => {
     clearTimeout(timer.current);
     if (!mounted.current) return;
@@ -87,43 +91,50 @@ export function ComboRow({ combo, byName, sendDisabledReason, onSend, onEdit, on
     show(null);
     try {
       await navigator.clipboard.writeText(combo.text);
-      show({ kind: 'ok', text: 'Copied' });
+      show({ kind: 'ok', text: 'Copied to Clipboard!' });
     } catch {
       show({ kind: 'error', text: "Couldn't copy" });
     }
   };
 
+  const rowClass = ['row', reorder && 'has-handle', reorder?.dragging && 'dragging',
+    reorder?.dropHint && `drop-${reorder.dropHint}`].filter(Boolean).join(' ');
+
   return (
-    <li class="row" ref={row} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <li class={rowClass} ref={row} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       {reorder && (
-        <button type="button" class="btn btn-icon row-handle" aria-label="Reorder" title="Drag to reorder"
+        <button type="button" class="row-handle" aria-label="Reorder" title="Drag to reorder"
           draggable onDragStart={e => reorder.onDragStart(e, row.current)} onDragEnd={reorder.onDragEnd}>
           <GripIcon />
         </button>
       )}
-      {combo.name && <div class="row-name">{combo.name}</div>}
-      <ComboPreview text={combo.text} snapshot={combo.emotes} byName={byName} theme={theme} />
-      <div role="status" class={feedback?.kind === 'error' ? 'row-feedback error' : 'row-feedback'}>
-        {feedback?.text}
+      <div class="row-body">
+        {combo.name && <div class="row-name">{combo.name}</div>}
+        <ComboPreview text={combo.text} snapshot={combo.emotes} byName={byName} theme={theme} />
+        {confirming ? (
+          <div class="row-actions">
+            <span class="row-confirm-text">Delete this combo?</span>
+            <button type="button" class="btn btn-danger" onClick={confirmDelete} disabled={deleting}>Confirm</button>
+            <button type="button" class="btn btn-quiet" onClick={() => { setConfirming(false); setDeleteError(false); }}
+              disabled={deleting}>Cancel</button>
+          </div>
+        ) : (
+          <div class="row-actions">
+            <button type="button" class="btn btn-primary" onClick={send}
+              disabled={sendDisabledReason !== null || sending}
+              title={sendDisabledReason ?? undefined} aria-busy={sending || undefined}>Send</button>
+            <button type="button" class="btn btn-quiet" onClick={copy}>Copy</button>
+            <RowMenu onEdit={onEdit} onDelete={askDelete}
+              onMoveUp={reorder?.onMoveUp ?? null} onMoveDown={reorder?.onMoveDown ?? null} />
+          </div>
+        )}
+        {/* One live region: a success floats centred over the row, a refusal sits in it. */}
+        <div role="status" class={feedback?.kind === 'ok' ? 'row-flash'
+          : feedback?.kind === 'error' ? 'row-feedback error' : 'row-feedback'}>
+          {feedback?.text}
+        </div>
+        {deleteError && <div role="alert" class="row-feedback error">Couldn't delete. Try again.</div>}
       </div>
-      {deleteError && <div role="alert" class="row-feedback error">Couldn't delete. Try again.</div>}
-      {confirming ? (
-        <div class="row-actions">
-          <span class="row-confirm-text">Delete this combo?</span>
-          <button type="button" class="btn btn-danger" onClick={confirmDelete} disabled={deleting}>Confirm</button>
-          <button type="button" class="btn btn-quiet" onClick={() => { setConfirming(false); setDeleteError(false); }}
-            disabled={deleting}>Cancel</button>
-        </div>
-      ) : (
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary" onClick={send}
-            disabled={sendDisabledReason !== null || sending}
-            title={sendDisabledReason ?? undefined} aria-busy={sending || undefined}>Send</button>
-          <button type="button" class="btn btn-quiet" onClick={copy}>Copy</button>
-          <RowMenu onEdit={onEdit} onDelete={askDelete}
-            onMoveUp={reorder?.onMoveUp ?? null} onMoveDown={reorder?.onMoveDown ?? null} />
-        </div>
-      )}
     </li>
   );
 }

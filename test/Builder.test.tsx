@@ -258,7 +258,7 @@ describe('Builder', () => {
     const existing = await saveCombo({ name: 'hype', text: 'Kappa GG', emotes: [{ name: 'Kappa', id: '25', animated: false }] });
     const onDone = vi.fn();
     const { field, name } = renderBuilder({ combo: existing, onDone });
-    expect(screen.getByRole('heading', { name: 'Edit combo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Edit Combo' })).toBeTruthy();
     expect(field.value).toBe('Kappa GG');
     expect(name.value).toBe('hype');
     type(field, 'Kappa GG LUL');
@@ -284,7 +284,7 @@ describe('Builder', () => {
 
   it('new mode is titled "New combo" and starts empty', () => {
     const { field, name } = renderBuilder();
-    expect(screen.getByRole('heading', { name: 'New combo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'New Combo' })).toBeTruthy();
     expect(field.value).toBe('');
     expect(name.value).toBe('');
   });

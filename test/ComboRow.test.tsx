@@ -36,11 +36,21 @@ describe('ComboRow', () => {
     expect(container.querySelector('.row-name')).toBeNull();
   });
 
-  it('Copy writes the exact combo text to the clipboard and shows "Copied"', async () => {
+  it('Copy writes the exact combo text and flashes "Copied to Clipboard!" over the row', async () => {
     renderRow();
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(writeText).toHaveBeenCalledWith('Kappa LETS GO Kappa');
-    expect(await screen.findByText('Copied')).toBeTruthy();
+    const flash = await screen.findByText('Copied to Clipboard!');
+    // An overlay centred on the row, not a line of text inside its layout.
+    expect(flash.classList.contains('row-flash')).toBe(true);
+  });
+
+  it('a failed copy stays in the row as an error, not as a flash', async () => {
+    writeText.mockImplementation(() => Promise.reject(new Error('denied')));
+    renderRow();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    const note = await screen.findByText("Couldn't copy");
+    expect(note.classList.contains('row-flash')).toBe(false);
   });
 
   it('shows "Couldn\'t copy" when the clipboard refuses', async () => {

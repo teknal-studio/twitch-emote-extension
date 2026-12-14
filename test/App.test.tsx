@@ -90,7 +90,7 @@ describe('App', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Log in with Twitch' }));
     await act(async () => { resolveLogin(LOGGED_IN); });
-    expect(await screen.findByRole('button', { name: 'New combo' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'New Combo' })).toBeTruthy();
 
     cleanup();
     route({ session: LOGGED_OUT, login: () => Promise.reject(new Error('The login window was closed')) });
@@ -215,7 +215,9 @@ describe('App', () => {
     route();
     render(<App />);
     expect(await screen.findByText(/No combos yet/)).toBeTruthy();
-    expect(screen.getByText(/No combos yet/).textContent).toContain('+');
+    expect(screen.getByText(/No combos yet/).textContent).toContain('New Combo');
+    // The header button says what it does in words.
+    expect(screen.getByRole('button', { name: 'New Combo' }).textContent).toBe('New Combo');
   });
 
   it('the list re-renders when onCombosChanged fires', async () => {
@@ -295,7 +297,7 @@ describe('App', () => {
   it('+ and the gear switch screens, and Back returns to the list', async () => {
     route();
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New combo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New Combo' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
@@ -305,8 +307,8 @@ describe('App', () => {
   it('+ opens an empty builder; saving returns to the list, which shows the new combo', async () => {
     route({ emotes: async () => emoteList(emote('25', 'Kappa')) });
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New combo' }));
-    expect(screen.getByRole('heading', { name: 'New combo' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'New Combo' }));
+    expect(screen.getByRole('heading', { name: 'New Combo' })).toBeTruthy();
     const field = screen.getByRole('combobox') as HTMLTextAreaElement;
     expect(field.value).toBe('');
     fireEvent.click(await screen.findByRole('button', { name: 'Kappa' }));
@@ -324,14 +326,14 @@ describe('App', () => {
     await screen.findByText('hype');
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    expect(screen.getByRole('heading', { name: 'Edit combo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Edit Combo' })).toBeTruthy();
     expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('LETS GO');
     expect((screen.getByPlaceholderText('Name (optional)') as HTMLInputElement).value).toBe('hype');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText('hype')).toBeTruthy();
 
     // + after an edit starts empty again.
-    fireEvent.click(screen.getByRole('button', { name: 'New combo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Combo' }));
     expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
   });
 
