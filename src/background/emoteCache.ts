@@ -6,6 +6,17 @@ const KEY = 'emoteCache';
 const MAX_AGE_MS = 3_600_000;
 const OWNER_CHUNK = 100;
 
+interface StoredCache { userId: string; list: EmoteList; }
+
+/** The stored list, only if it belongs to `userId` and has the expected shape. */
+async function readCache(userId: string): Promise<EmoteList | undefined> {
+  const raw = (await chrome.storage.local.get(KEY))[KEY] as Partial<StoredCache> | undefined;
+  if (!raw || raw.userId !== userId) return undefined;
+  const list = raw.list;
+  if (!list || !Array.isArray(list.emotes) || typeof list.fetchedAt !== 'number') return undefined;
+  return list;
+}
+
 interface ApiEmote {
   id: string; name: string; emote_type: string; owner_id: string;
   format: string[]; scale: string[]; theme_mode: string[];
@@ -67,7 +78,11 @@ async function loadFresh(userId: string): Promise<EmoteList> {
   const owners: Record<string, string> = {};
   await resolveOwners(emotes.map((e) => e.ownerId), owners);
   const list: EmoteList = { emotes, owners, template, fetchedAt };
-  await chrome.storage.local.set({ [KEY]: list });
+  // The viewer may have logged out or switched accounts while we were fetching.
+  const now = await getSession();
+  if (now.status !== 'loggedIn') throw new NotLoggedInError();
+  if (now.userId !== userId) throw new Error('Account changed during the emote fetch');
+  await chrome.storage.local.set({ [KEY]: { userId, list } satisfies StoredCache });
   return list;
 }
 
@@ -88,7 +103,7 @@ async function withFollowerEmotes(list: EmoteList, userId: string, broadcasterId
 export async function getEmotes(opts: { broadcasterId?: string; force?: boolean }): Promise<EmoteList> {
   const session = await getSession();
   if (session.status !== 'loggedIn') throw new NotLoggedInError();
-  const cached = (await chrome.storage.local.get(KEY))[KEY] as EmoteList | undefined;
+  const cached = await readCache(session.userId);
   const fresh = cached !== undefined && Date.now() - cached.fetchedAt < MAX_AGE_MS;
   let list: EmoteList;
   if (cached !== undefined && fresh && !opts.force) {

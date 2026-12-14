@@ -1,5 +1,6 @@
 import type { Channel } from '../shared/types';
 import { channelLoginFromUrl } from '../shared/channel';
+import { getSession } from './auth';
 import { helixFetch } from './helix';
 
 const KEY = 'channels';
@@ -7,6 +8,7 @@ const KEY = 'channels';
 export async function resolveChannel(url: string | undefined): Promise<Channel | null> {
   const login = channelLoginFromUrl(url);
   if (login === null) return null;
+  if ((await getSession()).status !== 'loggedIn') return null;
   const stored = (await chrome.storage.local.get(KEY))[KEY] as Record<string, Channel> | undefined;
   if (stored && Object.hasOwn(stored, login)) return stored[login];
   try {

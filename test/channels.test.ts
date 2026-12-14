@@ -61,4 +61,10 @@ describe('resolveChannel', () => {
     expect(await resolveChannel('https://twitch.tv/shroud')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('returns null for a leftover cached channel when logged out', async () => {
+    fake.local.channels = { shroud: { login: 'shroud', id: '7', displayName: 'Shroud' } };
+    delete fake.local.tokens;
+    expect(await resolveChannel('https://twitch.tv/shroud')).toBeNull();
+  });
 });

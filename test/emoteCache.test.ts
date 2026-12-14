@@ -72,19 +72,19 @@ describe('getEmotes', () => {
       formats: ['static', 'animated'], themes: ['light', 'dark'], scales: ['1.0', '2.0'],
     });
     expect(list.fetchedAt).toBe(1_000_000);
-    expect(fake.local.emoteCache).toEqual(list);
+    expect(fake.local.emoteCache).toEqual({ userId: '42', list });
   });
 
   it('returns the cache without fetching when it is under 1 hour old', async () => {
     const cached: EmoteList = { emotes: [], owners: {}, template: 'T', fetchedAt: Date.now() - 3_599_999 };
-    fake.local.emoteCache = cached;
+    fake.local.emoteCache = { userId: '42', list: cached };
     expect(await getEmotes({})).toEqual(cached);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('refetches when the cache is exactly 1 hour old, and when force is true', async () => {
     route({ emotes: () => json({ data: [api('1')], template: TEMPLATE, pagination: {} }), users: noUsers });
-    fake.local.emoteCache = { emotes: [], owners: {}, template: 'T', fetchedAt: Date.now() - 3_600_000 };
+    fake.local.emoteCache = { userId: '42', list: { emotes: [], owners: {}, template: 'T', fetchedAt: Date.now() - 3_600_000 } };
     expect((await getEmotes({})).emotes).toHaveLength(1);
     const calls = fetchMock.mock.calls.length;
     await getEmotes({});
@@ -103,7 +103,7 @@ describe('getEmotes', () => {
     const list = await getEmotes({ broadcasterId: '77' });
     expect(list.emotes.map((e) => e.id)).toEqual(['1', '9']);
     expect(list.owners['77']).toBe('Chan');
-    expect((fake.local.emoteCache as EmoteList).emotes.map((e) => e.id)).toEqual(['1']);
+    expect((fake.local.emoteCache as { list: EmoteList }).list.emotes.map((e) => e.id)).toEqual(['1']);
   });
 
   it('returns the cached list when the follower-emote request fails', async () => {
@@ -149,7 +149,7 @@ describe('getEmotes', () => {
 
   it('if a refetch fails and a cache exists, returns the stale cache', async () => {
     const stale: EmoteList = { emotes: [], owners: {}, template: 'T', fetchedAt: 1 };
-    fake.local.emoteCache = stale;
+    fake.local.emoteCache = { userId: '42', list: stale };
     fetchMock.mockResolvedValue(json({}, 500));
     expect(await getEmotes({})).toEqual(stale);
   });
@@ -163,5 +163,61 @@ describe('getEmotes', () => {
     installChromeFake();
     await expect(getEmotes({})).rejects.toBeInstanceOf(NotLoggedInError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('account binding', () => {
+    const other: EmoteList = {
+      emotes: [{ id: 'old', name: 'Old', type: 'globals', ownerId: '0', formats: [], themes: [], scales: [] }],
+      owners: {}, template: 'T', fetchedAt: Date.now(),
+    };
+    const loginAs = (userId: string) => saveTokens({
+      accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 10 * 3600_000, userId, login: 'x',
+    });
+
+    it("ignores another account's fresh cache and returns the current account's emotes", async () => {
+      fake.local.emoteCache = { userId: '42', list: other };
+      await loginAs('99');
+      route({ emotes: (p) => json({ data: [api(`n${p.get('user_id')}`)], template: TEMPLATE, pagination: {} }), users: noUsers });
+      const list = await getEmotes({});
+      expect(list.emotes.map((e) => e.id)).toEqual(['n99']);
+      expect((fake.local.emoteCache as { userId: string }).userId).toBe('99');
+    });
+
+    it("does not fall back to another account's cache when the refetch fails", async () => {
+      fake.local.emoteCache = { userId: '42', list: other };
+      await loginAs('99');
+      fetchMock.mockResolvedValue(json({}, 500));
+      await expect(getEmotes({})).rejects.toThrow();
+    });
+
+    it('does not write when the session changes while the fetch is in flight', async () => {
+      route({ emotes: () => json({ data: [api('1')], template: TEMPLATE, pagination: {} }), users: noUsers });
+      const inner = fetchMock.getMockImplementation()! as (u: string, i: RequestInit) => Promise<Response>;
+      fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+        const response = await inner(url, init);
+        if (url.includes('/chat/emotes/user')) await loginAs('99');
+        return response;
+      });
+      await expect(getEmotes({})).rejects.toBeInstanceOf(Error);
+      expect(fake.local.emoteCache).toBeUndefined();
+    });
+
+    it('throws NotLoggedInError and writes nothing when the viewer logs out mid-fetch', async () => {
+      route({ emotes: () => json({ data: [api('1')], template: TEMPLATE, pagination: {} }), users: noUsers });
+      const inner = fetchMock.getMockImplementation()! as (u: string, i: RequestInit) => Promise<Response>;
+      fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+        const response = await inner(url, init);
+        if (url.includes('/chat/emotes/user')) delete fake.local.tokens;
+        return response;
+      });
+      await expect(getEmotes({})).rejects.toBeInstanceOf(NotLoggedInError);
+      expect(fake.local.emoteCache).toBeUndefined();
+    });
+
+    it('ignores an old-shape cache value', async () => {
+      fake.local.emoteCache = other;
+      route({ emotes: () => json({ data: [api('1')], template: TEMPLATE, pagination: {} }), users: noUsers });
+      expect((await getEmotes({})).emotes.map((e) => e.id)).toEqual(['1']);
+    });
   });
 });
