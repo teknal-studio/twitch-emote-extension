@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeText, snapshotFor, tokenize } from '../src/shared/tokenize';
+import { mergeSnapshot, normalizeText, snapshotFor, tokenize } from '../src/shared/tokenize';
 import type { Emote } from '../src/shared/types';
 
 const emote = (name: string, id: string, formats = ['static']): Emote =>
@@ -36,5 +36,28 @@ describe('tokenize', () => {
   it('snapshotFor lists each used emote once, animated when available', () => {
     const m = new Map([['Wave', emote('Wave','7',['static','animated'])]]);
     expect(snapshotFor('Wave hi Wave', m)).toEqual([{ name: 'Wave', id: '7', animated: true }]);
+  });
+});
+
+describe('mergeSnapshot', () => {
+  const kappaRef = { name: 'Kappa', id: '25', animated: false };
+  const lulRef = { name: 'LUL', id: '425618', animated: false };
+  const followRef = { name: 'otherFollow', id: '99', animated: true };
+
+  it('with a complete list, gives snapshotFor(text)', () => {
+    expect(mergeSnapshot('Kappa hi LUL', current, [{ name: 'Kappa', id: 'old', animated: true }]))
+      .toEqual([kappaRef, lulRef]);
+  });
+
+  it('keeps a previously snapshotted emote still in the text that the list lacks, after the live ones', () => {
+    expect(mergeSnapshot('otherFollow Kappa', current, [followRef, kappaRef]))
+      .toEqual([kappaRef, followRef]);
+  });
+
+  it('drops a previously snapshotted emote no longer in the text, with or without a list', () => {
+    expect(mergeSnapshot('Kappa', current, [followRef])).toEqual([kappaRef]);
+    expect(mergeSnapshot('Kappa hi', null, [kappaRef, followRef])).toEqual([kappaRef]);
+    // Whole words only: "otherFollowers" does not keep "otherFollow".
+    expect(mergeSnapshot('otherFollowers', null, [followRef])).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hook
 import { MAX_MESSAGE_LENGTH } from '../config';
 import { ComboError, saveCombo } from '../shared/comboStore';
 import { emoteImageUrl } from '../shared/emoteUrl';
-import { normalizeText, snapshotFor } from '../shared/tokenize';
+import { mergeSnapshot, normalizeText } from '../shared/tokenize';
 import type { Combo, Emote, EmoteList } from '../shared/types';
 import { ComboPreview } from './ComboPreview';
 import { EmoteGrid } from './EmoteGrid';
@@ -136,7 +136,7 @@ export function Builder({ combo, list, byName, theme, emotesLoading, onDone, onR
         ...(combo ? { id: combo.id } : {}),
         name,
         text,
-        emotes: byName ? snapshotFor(normalized, byName) : (combo?.emotes ?? []),
+        emotes: mergeSnapshot(normalized, byName, combo?.emotes ?? []),
       });
       inFlight.current = false;
       if (mounted.current) onDone();

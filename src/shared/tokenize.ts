@@ -35,3 +35,21 @@ export function snapshotFor(text: string, current: Map<string, Emote>): EmoteRef
   }
   return [...refs.values()];
 }
+
+/**
+ * The snapshot to save for edited text: live emotes first (when the list is loaded), then any
+ * previously snapshotted emote still in the text that isn't already included. An emote the viewer
+ * may no longer have keeps its snapshot, so it is still drawn (marked) rather than turned into a word.
+ */
+export function mergeSnapshot(text: string, current: Map<string, Emote> | null, previous: EmoteRef[]): EmoteRef[] {
+  const merged = current ? snapshotFor(text, current) : [];
+  const words = new Set(text.split(' '));
+  const included = new Set(merged.map((ref) => ref.name));
+  for (const ref of previous) {
+    if (words.has(ref.name) && !included.has(ref.name)) {
+      merged.push(ref);
+      included.add(ref.name);
+    }
+  }
+  return merged;
+}

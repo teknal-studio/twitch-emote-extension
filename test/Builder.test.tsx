@@ -239,6 +239,19 @@ describe('Builder', () => {
     expect(all[0]).toMatchObject({ id: existing.id, name: 'hype', text: 'Kappa GG LUL', createdAt: existing.createdAt });
   });
 
+  it('editing keeps snapshotted emotes the loaded list lacks', async () => {
+    const followRef = { name: 'otherFollow', id: '99', animated: false };
+    const existing = await saveCombo({ text: 'otherFollow Kappa', emotes: [followRef] });
+    const onDone = vi.fn();
+    const { name } = renderBuilder({ combo: existing, onDone });
+    fireEvent.input(name, { target: { value: 'renamed' } });
+    save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    const [stored] = await listCombos();
+    expect(stored.name).toBe('renamed');
+    expect(stored.emotes).toEqual([{ name: 'Kappa', id: '25', animated: false }, followRef]);
+  });
+
   it('new mode is titled "New combo" and starts empty', () => {
     const { field, name } = renderBuilder();
     expect(screen.getByRole('heading', { name: 'New combo' })).toBeTruthy();
