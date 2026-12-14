@@ -91,22 +91,29 @@ Popup, roughly 380 wide by 560 tall **(my call)**:
 ```
 
 - The second line shows where Send will go, or why it can't:
-  "Open a Twitch channel to send" or "Log in to send".
+  "Open a Twitch channel to send".
 - Each row: optional name, the rendered combo, Send, Copy, and a menu (⋯) with
   Edit and Delete.
-- `[+]` opens the builder. ⚙ holds log in / log out, the logged-in account
+- `[+]` opens the builder. ⚙ holds log out, the logged-in account
   name, and "refresh my emotes".
 
 ### States
 
 | State | List | Copy | Send | Builder |
 |---|---|---|---|---|
-| Logged out | shown, with saved previews | works | disabled, "Log in to send" | asks for login |
+| Logged out | not shown | not shown | not shown | not shown |
 | Logged in, tab is not a Twitch channel | shown | works | disabled, "Open a Twitch channel to send" | works |
 | Logged in, tab is a Twitch channel | shown | works | enabled | works |
 
-First run with no combos: a short explanation and a "Log in with Twitch"
-button, then an empty-list prompt pointing at `[+]` **(my call)**.
+Logged out, the popup shows a "Log in with Twitch" button and nothing else
+(Ben's decision, 2026-12-13, replacing an earlier design that showed the list
+with Copy working). The login window closes the popup, so the popup learns the
+outcome by asking for the session each time it opens, and a second click while
+a login is already open joins it instead of starting another: Chrome allows
+only one at a time. Saved combos are kept while logged out and reappear after
+login.
+
+Logged in with no combos: an empty-list prompt pointing at `[+]` **(my call)**.
 
 ### Sending
 
@@ -138,7 +145,7 @@ button, then an empty-list prompt pointing at `[+]` **(my call)**.
 ### Copying
 
 Copy puts the combo's exact text on the clipboard and shows "Copied" briefly.
-It works in every state, including logged out.
+It works whenever the list is shown, whether or not the tab is a channel.
 
 ### Building and editing a combo
 
@@ -246,7 +253,7 @@ itself and no content scripts.
   (case-sensitive, as Twitch requires) is drawn as that emote's image; anything
   else is drawn as text.
 - Each combo also keeps a small snapshot of the emotes it used when saved
-  (name and emote id) **(my call)**. This lets previews draw when logged out or
+  (name and emote id) **(my call)**. This lets previews draw
   before the emote list loads. If a snapshotted emote is no longer in the
   viewer's list, for example after a subscription lapses, the preview still
   shows it but marks it as "you may no longer have this emote".
@@ -281,6 +288,12 @@ fast, wait a moment"), and network failure ("Couldn't reach Twitch").
 
 ## First proofs
 
+Results, 2026-12-13: Ben ran the proof build. Login with PKCE through
+`launchWebAuthFlow` completed and a message sent through the API appeared in a
+live channel's chat. So the PKCE flow stands and the device code fallback is
+not built. Proof 2 (unaccepted chat rules) has not been run yet; until it is,
+that case shows whatever message Twitch returns.
+
 Two things the docs don't settle. Prove both on live Twitch before building
 the rest, because either could change the design:
 
@@ -310,7 +323,7 @@ left the tooling to the builder; these keep the extension small.
   storage of combos, all with Twitch and Chrome APIs faked.
 - By hand on live Twitch: login, log out, sending in an open chat, in
   followers-only and emote-only chats, a duplicate message, sending from
-  popout chat, copy while logged out.
+  popout chat, copy on a non-Twitch tab.
 
 ## What Ben needs to do
 

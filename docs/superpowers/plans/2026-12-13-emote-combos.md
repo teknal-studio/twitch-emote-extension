@@ -60,7 +60,7 @@ src/popup/ComboRow.tsx        one row: name, preview, Send, Copy, menu
 src/popup/ComboList.tsx       search, list, reorder
 src/popup/Builder.tsx         create/edit screen
 src/popup/EmoteGrid.tsx       searchable grouped emote grid
-src/popup/Settings.tsx        account, log in/out, refresh emotes
+src/popup/Settings.tsx        account, log out, refresh emotes
 src/popup/styles.css
 test/chromeFake.ts            fake chrome.* for tests
 test/*.test.ts(x)             one test file per source file
@@ -286,6 +286,7 @@ it('login stores tokens locally and returns the session');
   //    storage.sync untouched
 it('login rejects when the returned state differs');
 it('login returns loggedOut when the viewer closes the window');
+it('two login() calls while the Twitch window is open call launchWebAuthFlow once and both get the session');
   // launchWebAuthFlow rejects -> { status: 'loggedOut' }, nothing stored
 it('getAccessToken returns the stored token when more than 5 minutes remain');
 it('getAccessToken refreshes when under 5 minutes remain and stores the NEW refresh token');
@@ -531,11 +532,14 @@ it('two fast clicks on Send call onSend once', async () => {
 });
 
 // App
-it('logged out: status line "Log in to send", rows listed, Send disabled, Copy enabled');
+it('logged out: renders a "Log in with Twitch" button and nothing else');
+  // no header, no search, no list rows, no +, no gear, even when combos exist in storage
+it('clicking "Log in with Twitch" sends auth/login once; a second click while pending sends nothing');
+it('on open, shows the list when session/get says loggedIn (login finished while the popup was closed)');
+it('before session/get answers, renders nothing (no flash of the login button)');
 it('logged in, tab not a channel: status line "Open a Twitch channel to send"');
 it('logged in on a channel: status line "Sending to: <displayName>", Send enabled');
 it('Send calls chat/send with that channel id and the combo text');
-it('no combos and logged out: shows the explanation and a "Log in with Twitch" button');
 it('no combos and logged in: shows the prompt pointing at +');
 it('the list re-renders when onCombosChanged fires');
 ```
@@ -584,7 +588,6 @@ it('Save stores normalised text, the name, and snapshotFor(text)');
 it('a quota failure shows "Chrome sync storage is full. Delete a combo and try again." and keeps the form');
 it('edit mode is pre-filled and saves with the same id');
 it('Cancel calls onDone without saving');
-it('logged out: shows "Log in to pick from your emotes" and the text field still works');
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -607,7 +610,7 @@ git add -A && git commit -m "Add combo builder with emote grid and autocomplete"
 
 **Interfaces:**
 - Consumes: `deleteCombo`, `reorderCombos`, `useSession`, `useEmotes`.
-- Produces: `<Settings session onLogin onLogout onRefreshEmotes fetchedAt onBack />`.
+- Produces: `<Settings session onLogout onRefreshEmotes fetchedAt onBack />`.
 
 - [ ] **Step 1: Write failing tests.**
 
@@ -622,10 +625,9 @@ it('reordering is unavailable while a search is active');
 it('"Move up" and "Move down" in the row menu reorder by one place');
 
 // Settings
-it('logged out: shows "Log in with Twitch"');
 it('logged in: shows "Logged in as <login>", "Log out" and "Refresh my emotes"');
 it('Refresh my emotes calls emotes/get with force: true and shows "Updated just now"');
-it('Log out returns to the logged-out view and the combo list is unchanged');
+it('Log out returns to the login-only screen; combos in storage are unchanged');
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -645,7 +647,7 @@ git add -A && git commit -m "Add search, reorder, delete and settings"
 - Modify: `README.md`
 
 - [ ] **Step 1:** Write `README.md`: what the extension does; setup (`npm install`, `npm run build`, load `dist/` unpacked); the Twitch app settings (public client, the redirect address, the two scopes); how the extension ID is pinned and that `key.pem` is never committed; the publish-time step from the spec (add the store ID's redirect address to the Twitch app, replace the manifest key with the store's).
-- [ ] **Step 2:** Add a "Before release" checklist for Ben, copied from the spec's by-hand tests: log in; log out; send in an open chat; send in a followers-only chat; send in an emote-only chat with a text-and-emote combo; send the same combo twice quickly; send from popout chat; copy while logged out; build a combo with a subscription emote and confirm its preview; leave the browser idle over 4 hours then send (exercises refresh).
+- [ ] **Step 2:** Add a "Before release" checklist for Ben, copied from the spec's by-hand tests: log in; log out; send in an open chat; send in a followers-only chat; send in an emote-only chat with a text-and-emote combo; send the same combo twice quickly; send from popout chat; copy on a non-Twitch tab; log out and back in and confirm combos are still there; build a combo with a subscription emote and confirm its preview; leave the browser idle over 4 hours then send (exercises refresh).
 - [ ] **Step 3:** Run `npm test && npm run typecheck && npm run build`. Expected: PASS.
 - [ ] **Step 4: Commit.**
 
