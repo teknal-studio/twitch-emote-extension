@@ -1,0 +1,165 @@
+import {
+  AUTHORIZE_URL, REVOKE_URL, SCOPES, TOKEN_URL, TWITCH_CLIENT_ID, VALIDATE_URL,
+} from '../config';
+import type { Session } from '../shared/types';
+import { challengeFor, createVerifier, randomString } from './pkce';
+import { clearTokens, loadTokens, saveTokens, type Tokens } from './tokenStore';
+
+const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+const LOGGED_OUT: Session = { status: 'loggedOut' };
+
+// The only module-level state: shared in-flight work. Everything else is in storage.
+let loginInFlight: Promise<Session> | null = null;
+let refreshInFlight: Promise<string | null> | null = null;
+
+interface TokenResponse { access_token: string; refresh_token: string; expires_in: number; }
+
+function sessionOf(t: Tokens): Session {
+  return { status: 'loggedIn', userId: t.userId, login: t.login };
+}
+
+export async function getSession(): Promise<Session> {
+  const tokens = await loadTokens();
+  return tokens ? sessionOf(tokens) : LOGGED_OUT;
+}
+
+async function runLogin(): Promise<Session> {
+  const verifier = createVerifier();
+  const state = randomString();
+  const redirectUri = chrome.identity.getRedirectURL();
+  const url = new URL(AUTHORIZE_URL);
+  url.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: TWITCH_CLIENT_ID,
+    redirect_uri: redirectUri,
+    scope: SCOPES.join(' '),
+    state,
+    code_challenge: await challengeFor(verifier),
+    code_challenge_method: 'S256',
+  }).toString();
+
+  let redirected: string | undefined;
+  try {
+    redirected = await chrome.identity.launchWebAuthFlow({ url: url.toString(), interactive: true });
+  } catch {
+    return LOGGED_OUT; // the viewer closed the window or declined
+  }
+  if (!redirected) return LOGGED_OUT;
+
+  const params = new URL(redirected).searchParams;
+  if (params.get('state') !== state) throw new Error('Login state mismatch');
+  const code = params.get('code');
+  if (!code) throw new Error('Twitch returned no authorization code');
+
+  const tokenResponse = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: TWITCH_CLIENT_ID,
+      code,
+      code_verifier: verifier,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri,
+    }),
+  });
+  if (!tokenResponse.ok) throw new Error(`Token exchange failed (${tokenResponse.status})`);
+  const token = (await tokenResponse.json()) as TokenResponse;
+
+  const validateResponse = await fetch(VALIDATE_URL, {
+    headers: { Authorization: `OAuth ${token.access_token}` },
+  });
+  if (!validateResponse.ok) throw new Error(`Token validation failed (${validateResponse.status})`);
+  const identity = (await validateResponse.json()) as { user_id: string; login: string };
+
+  const tokens: Tokens = {
+    accessToken: token.access_token,
+    refreshToken: token.refresh_token,
+    expiresAt: Date.now() + token.expires_in * 1000,
+    userId: identity.user_id,
+    login: identity.login,
+  };
+  await saveTokens(tokens);
+  return sessionOf(tokens);
+}
+
+// Chrome allows one web auth flow at a time: share the one in flight.
+export function login(): Promise<Session> {
+  loginInFlight ??= runLogin().finally(() => { loginInFlight = null; });
+  return loginInFlight;
+}
+
+async function runRefresh(): Promise<string | null> {
+  const tokens = await loadTokens();
+  if (!tokens) return null;
+  let response: Response;
+  try {
+    response = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refreshToken,
+        client_id: TWITCH_CLIENT_ID,
+      }),
+    });
+  } catch {
+    return null; // offline: keep the tokens and try again later
+  }
+  if (response.status === 400 || response.status === 401) {
+    await clearTokens(); // the refresh token is no longer valid
+    return null;
+  }
+  if (!response.ok) return null;
+  const token = (await response.json()) as TokenResponse;
+  await saveTokens({
+    ...tokens,
+    accessToken: token.access_token,
+    refreshToken: token.refresh_token, // Twitch rotates refresh tokens
+    expiresAt: Date.now() + token.expires_in * 1000,
+  });
+  return token.access_token;
+}
+
+export function forceRefresh(): Promise<string | null> {
+  refreshInFlight ??= runRefresh().finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
+export async function getAccessToken(): Promise<string | null> {
+  const tokens = await loadTokens();
+  if (!tokens) return null;
+  if (tokens.expiresAt - Date.now() > REFRESH_MARGIN_MS) return tokens.accessToken;
+  return forceRefresh();
+}
+
+export async function validate(): Promise<Session> {
+  if (!(await loadTokens())) return LOGGED_OUT;
+  const accessToken = await getAccessToken();
+  if (!accessToken) return getSession(); // refresh failed: loggedOut if cleared, else offline
+  let response: Response;
+  try {
+    response = await fetch(VALIDATE_URL, { headers: { Authorization: `OAuth ${accessToken}` } });
+  } catch {
+    return getSession(); // a network failure must not log the viewer out
+  }
+  if (response.status === 401) {
+    await clearTokens();
+    return LOGGED_OUT;
+  }
+  return getSession();
+}
+
+export async function logout(): Promise<Session> {
+  const tokens = await loadTokens();
+  if (tokens) {
+    try {
+      await fetch(REVOKE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: TWITCH_CLIENT_ID, token: tokens.accessToken }),
+      });
+    } catch { /* revoking is best effort */ }
+  }
+  await chrome.storage.local.remove(['tokens', 'emoteCache']);
+  return LOGGED_OUT;
+}
