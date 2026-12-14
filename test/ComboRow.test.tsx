@@ -89,6 +89,92 @@ describe('ComboRow', () => {
     expect(screen.getByText('Slow mode is on, wait a moment')).toBeTruthy();
   });
 
+  it('the copy flash goes away on its own after 1.5 seconds and leaves no text in the row', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { container } = renderRow();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByText('Copied to Clipboard!');
+    await act(() => { vi.advanceTimersByTime(1499); });
+    expect(screen.queryByText('Copied to Clipboard!')).toBeTruthy();
+    await act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByText('Copied to Clipboard!')).toBeNull();
+    expect(container.querySelector('.row-flash')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('copying again restarts the flash instead of cutting it short', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderRow();
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    fireEvent.click(copy);
+    await screen.findByText('Copied to Clipboard!');
+    await act(() => { vi.advanceTimersByTime(1000); });
+    fireEvent.click(copy);
+    await screen.findByText('Copied to Clipboard!');
+    await act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.queryByText('Copied to Clipboard!')).toBeTruthy();
+    await act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByText('Copied to Clipboard!')).toBeNull();
+  });
+
+  it('"Sent" is a flash too, and a refusal that follows replaces it in the row', async () => {
+    const onSend = vi.fn<() => Promise<SendResult>>()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, reason: 'This chat is followers-only' });
+    const { container } = renderRow({ onSend });
+    const send = screen.getByRole('button', { name: 'Send' });
+    fireEvent.click(send);
+    expect((await screen.findByText('Sent')).classList.contains('row-flash')).toBe(true);
+    fireEvent.click(send);
+    const refusal = await screen.findByText('This chat is followers-only');
+    expect(refusal.className).toBe('row-feedback error');
+    expect(container.querySelector('.row-flash')).toBeNull();
+  });
+
+  it('has exactly one status region, whatever it is showing', async () => {
+    renderRow();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByText('Copied to Clipboard!');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('copies the text exactly as saved, never a trimmed or re-spaced version', async () => {
+    renderRow({ combo: combo({ text: 'Kappa  <b>hi</b> Kappa' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith('Kappa  <b>hi</b> Kappa');
+  });
+
+  it('without reorder there is no drag handle; with it, a draggable "Reorder" button', () => {
+    const { container } = renderRow();
+    expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
+    expect(container.querySelector('li')!.className).toBe('row');
+    cleanup();
+    const reorder = {
+      onDragStart: noop, onDragOver: noop, onDrop: noop, onDragEnd: noop,
+      dragging: false, dropHint: null, onMoveUp: null, onMoveDown: null,
+    };
+    const second = renderRow({ reorder });
+    const handle = screen.getByRole('button', { name: 'Reorder' });
+    expect(handle.getAttribute('draggable')).toBe('true');
+    expect(second.container.querySelector('li')!.className).toBe('row has-handle');
+  });
+
+  it('marks the dragged row and the landing side from the reorder props', () => {
+    const base = {
+      onDragStart: noop, onDragOver: noop, onDrop: noop, onDragEnd: noop, onMoveUp: null, onMoveDown: null,
+    };
+    const classOf = (extra: { dragging: boolean; dropHint: 'before' | 'after' | null }) => {
+      const { container } = renderRow({ reorder: { ...base, ...extra } });
+      const name = container.querySelector('li')!.className;
+      cleanup();
+      return name;
+    };
+    expect(classOf({ dragging: true, dropHint: null })).toBe('row has-handle dragging');
+    expect(classOf({ dragging: false, dropHint: 'before' })).toBe('row has-handle drop-before');
+    expect(classOf({ dragging: false, dropHint: 'after' })).toBe('row has-handle drop-after');
+  });
+
   it('two fast clicks on Send call onSend once', async () => {
     const onSend = vi.fn(() => new Promise<SendResult>(() => {}));
     renderRow({ onSend });

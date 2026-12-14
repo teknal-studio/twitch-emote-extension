@@ -142,6 +142,48 @@ describe('ComboList reorder', () => {
     expect(rows().some(r => /drop-|dragging/.test(r.className))).toBe(false);
   });
 
+  it('hovering a row with nothing being dragged highlights nothing and is not a drop target', async () => {
+    const combos = await seed();
+    renderList({ combos });
+    // dragOver returns false when a handler called preventDefault, which is what makes a drop target.
+    expect(fireEvent.dragOver(rows()[1])).toBe(true);
+    expect(rows().some(r => /drop-|dragging/.test(r.className))).toBe(false);
+    fireEvent.dragStart(screen.getAllByRole('button', { name: 'Reorder' })[0]);
+    expect(fireEvent.dragOver(rows()[1])).toBe(false);
+  });
+
+  it('dropping a row on itself saves nothing and clears the highlight', async () => {
+    const combos = await seed();
+    const before = await stored();
+    renderList({ combos });
+    fireEvent.dragStart(screen.getAllByRole('button', { name: 'Reorder' })[1]);
+    fireEvent.dragOver(rows()[1]);
+    fireEvent.drop(rows()[1]);
+    expect(rows().some(r => /drop-|dragging/.test(r.className))).toBe(false);
+    expect(rowTexts()[0]).not.toContain('LUL');
+    expect(await stored()).toEqual(before);
+  });
+
+  it('a drop with no drag in progress reorders nothing', async () => {
+    const combos = await seed();
+    const before = await stored();
+    renderList({ combos });
+    fireEvent.drop(rows()[0]);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('the landing spot matches where the combo ends up', async () => {
+    const combos = await seed();
+    const [a, b, c] = combos.map(x => x.id);
+    renderList({ combos });
+    // Row 1 dragged onto row 2: shown after row 2, and stored after it.
+    fireEvent.dragStart(screen.getAllByRole('button', { name: 'Reorder' })[0]);
+    fireEvent.dragOver(rows()[1]);
+    expect(rows()[1].classList.contains('drop-after')).toBe(true);
+    fireEvent.drop(rows()[1]);
+    await waitFor(async () => expect(await stored()).toEqual([b, a, c]));
+  });
+
   it('a failed reorder calls onReload to restore the stored order', async () => {
     const combos = await seed();
     const onReload = vi.fn();
