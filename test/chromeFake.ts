@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-type Listener = (...args: any[]) => void;
+type Listener = (...args: any[]) => unknown;
 
 function event() {
   const listeners = new Set<Listener>();
@@ -9,6 +9,7 @@ function event() {
     removeListener: (l: Listener) => { listeners.delete(l); },
     hasListener: (l: Listener) => listeners.has(l),
     emit: (...args: unknown[]) => { for (const l of [...listeners]) l(...args); },
+    forEachListener: (fn: (l: Listener) => void) => { for (const l of [...listeners]) fn(l); },
   };
 }
 
@@ -64,6 +65,15 @@ export interface ChromeFake {
   sync: Record<string, unknown>;
   /** The next storage.sync.set rejects once with this message. */
   failNextSyncSet(message: string): void;
+  /** Fires chrome.alarms.onAlarm. */
+  emitAlarm(name: string): void;
+  /**
+   * Delivers a message to the onMessage listeners. Resolves with what a listener
+   * passes to sendResponse, or undefined if no listener returned true.
+   */
+  emitMessage(message: unknown, sender?: { id?: string }): Promise<unknown>;
+  emitStartup(): void;
+  emitInstalled(): void;
 }
 
 export function installChromeFake(): ChromeFake {
@@ -74,6 +84,20 @@ export function installChromeFake(): ChromeFake {
   const sync = area('sync', onStorageChanged, failSync);
   const alarms = new Map<string, chrome.alarms.Alarm>();
 
+  const runtimeId = 'fake-extension-id';
+  const onMessage = event();
+  const emitMessage = (message: unknown, sender: { id?: string } = { id: runtimeId }) =>
+    new Promise<unknown>((resolve) => {
+      let async = false;
+      onMessage.forEachListener((l) => {
+        if (l(message, sender, resolve) === true) async = true;
+      });
+      if (!async) resolve(undefined);
+    });
+  const onAlarm = event();
+  const onStartup = event();
+  const onInstalled = event();
+
   const fake = {
     storage: { local, sync, onChanged: onStorageChanged },
     alarms: {
@@ -81,7 +105,7 @@ export function installChromeFake(): ChromeFake {
         alarms.set(name, { name, scheduledTime: Date.now(), periodInMinutes: info.periodInMinutes } as chrome.alarms.Alarm);
       }),
       get: vi.fn(async (name: string) => alarms.get(name)),
-      onAlarm: event(),
+      onAlarm,
     },
     identity: {
       getRedirectURL: vi.fn((path = '') => `https://fakeextensionid.chromiumapp.org/${path}`),
@@ -89,10 +113,11 @@ export function installChromeFake(): ChromeFake {
     },
     tabs: { query: vi.fn(async () => [] as chrome.tabs.Tab[]) },
     runtime: {
-      sendMessage: vi.fn(),
-      onMessage: event(),
-      onStartup: event(),
-      onInstalled: event(),
+      id: runtimeId,
+      sendMessage: vi.fn((message: unknown) => emitMessage(message)),
+      onMessage,
+      onStartup,
+      onInstalled,
     },
   };
   (globalThis as unknown as { chrome: unknown }).chrome = fake;
@@ -101,5 +126,9 @@ export function installChromeFake(): ChromeFake {
     local: local.data,
     sync: sync.data,
     failNextSyncSet: (message: string) => { failSync.message = message; },
+    emitAlarm: (name: string) => onAlarm.emit({ name }),
+    emitMessage,
+    emitStartup: () => onStartup.emit(),
+    emitInstalled: () => onInstalled.emit(),
   };
 }
