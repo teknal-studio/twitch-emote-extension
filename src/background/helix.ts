@@ -2,11 +2,20 @@ import { HELIX_URL, TWITCH_CLIENT_ID } from '../config';
 import { describeDropReason } from '../shared/dropReasons';
 import type { SendResult } from '../shared/types';
 import { forceRefresh, getAccessToken, getSession } from './auth';
+import { loadTokens } from './tokenStore';
 
 export class NotLoggedInError extends Error {
   constructor() {
     super('Not logged in');
     this.name = 'NotLoggedInError';
+  }
+}
+
+/** The token needed a refresh that failed on the network or with a 5xx; the tokens are kept. */
+export class TwitchUnreachableError extends Error {
+  constructor() {
+    super("Couldn't reach Twitch");
+    this.name = 'TwitchUnreachableError';
   }
 }
 
@@ -21,7 +30,10 @@ function send(path: string, init: RequestInit | undefined, token: string): Promi
 
 export async function helixFetch(path: string, init?: RequestInit): Promise<Response> {
   const token = await getAccessToken();
-  if (token === null) throw new NotLoggedInError();
+  if (token === null) {
+    // Null means logged out only when no tokens are left; otherwise the refresh couldn't reach Twitch.
+    throw (await loadTokens()) ? new TwitchUnreachableError() : new NotLoggedInError();
+  }
   const response = await send(path, init, token);
   if (response.status !== 401) return response;
   const fresh = await forceRefresh();

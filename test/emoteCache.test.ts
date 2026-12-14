@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChromeFake, type ChromeFake } from './chromeFake';
 import { saveTokens } from '../src/background/tokenStore';
 import { getEmotes } from '../src/background/emoteCache';
-import { NotLoggedInError } from '../src/background/helix';
+import { NotLoggedInError, TwitchUnreachableError } from '../src/background/helix';
 import type { EmoteList } from '../src/shared/types';
 
 let fake: ChromeFake;
@@ -152,6 +152,21 @@ describe('getEmotes', () => {
     fake.local.emoteCache = { userId: '42', list: stale };
     fetchMock.mockResolvedValue(json({}, 500));
     expect(await getEmotes({})).toEqual(stale);
+  });
+
+  it('returns the stale cache when the token refresh cannot reach Twitch', async () => {
+    await saveTokens({ accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 1000, userId: '42', login: 'ben' });
+    const stale: EmoteList = { emotes: [], owners: {}, template: 'T', fetchedAt: Date.now() - 2 * 3_600_000 };
+    fake.local.emoteCache = { userId: '42', list: stale };
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await getEmotes({})).toEqual(stale);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it('rethrows TwitchUnreachableError when the token refresh cannot reach Twitch and there is no cache', async () => {
+    await saveTokens({ accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 1000, userId: '42', login: 'ben' });
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(getEmotes({})).rejects.toBeInstanceOf(TwitchUnreachableError);
   });
 
   it('throws when the fetch fails and there is no cache', async () => {

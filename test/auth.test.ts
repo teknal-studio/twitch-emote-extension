@@ -80,6 +80,23 @@ describe('login', () => {
     expect(fake.local.tokens).toBeUndefined();
   });
 
+  it('a redirect carrying error= (viewer cancelled on Twitch) returns loggedOut without a token request', async () => {
+    mockLoginFetches();
+    fake.chrome.identity.launchWebAuthFlow = vi.fn(async ({ url }: { url: string }) => {
+      const state = new URL(url).searchParams.get('state');
+      return `${fake.chrome.identity.getRedirectURL()}?error=access_denied&error_description=The+user+denied+you+access&state=${state}`;
+    }) as never;
+    expect(await login()).toEqual({ status: 'loggedOut' });
+    expect(tokenRequests()).toHaveLength(0);
+    expect(fake.local.tokens).toBeUndefined();
+  });
+
+  it('an error= redirect with the wrong state still rejects', async () => {
+    fake.chrome.identity.launchWebAuthFlow = vi.fn(async () =>
+      `${fake.chrome.identity.getRedirectURL()}?error=access_denied&state=forged`) as never;
+    await expect(login()).rejects.toThrow(/state/i);
+  });
+
   it('two login() calls while the Twitch window is open call launchWebAuthFlow once and both get the session', async () => {
     mockLoginFetches();
     let release!: (url: string) => void;
@@ -239,18 +256,57 @@ describe('session', () => {
     expect(fake.local.tokens).toBeDefined();
   });
 
-  it('logout revokes, clears tokens and the emote cache, keeps combos', async () => {
+  it('logout clears tokens, the emote cache and the channel cache, keeps combos, and revokes both tokens', async () => {
     await saveTokens(stored());
-    await fake.chrome.storage.local.set({ emoteCache: { fetchedAt: 1 } });
+    await fake.chrome.storage.local.set({ emoteCache: { fetchedAt: 1 }, channels: { x: { login: 'x', id: '1', displayName: 'X' } } });
     await fake.chrome.storage.sync.set({ combos: [{ id: 'c1' }] });
     fetchMock.mockResolvedValue(new Response('', { status: 200 }));
     expect(await logout()).toEqual({ status: 'loggedOut' });
-    const revoke = fetchMock.mock.calls.find(([url]) => url === REVOKE_URL)!;
-    expect(bodyOf(revoke).get('token')).toBe('old-access');
-    expect(bodyOf(revoke).get('client_id')).toBeTruthy();
+    const revokes = fetchMock.mock.calls.filter(([url]) => url === REVOKE_URL);
+    expect(revokes.map((c) => bodyOf(c).get('token')).sort()).toEqual(['old-access', 'old-refresh']);
+    for (const c of revokes) {
+      expect(bodyOf(c).get('client_id')).toBeTruthy();
+      expect((c[1] as RequestInit).method).toBe('POST');
+    }
     expect(fake.local.tokens).toBeUndefined();
     expect(fake.local.emoteCache).toBeUndefined();
+    expect(fake.local.channels).toBeUndefined();
     expect(fake.sync.combos).toEqual([{ id: 'c1' }]);
+  });
+
+  it('logout removes local state before any revoke request is sent', async () => {
+    await saveTokens(stored());
+    const seen: unknown[] = [];
+    fetchMock.mockImplementation(async () => { seen.push(fake.local.tokens); return new Response('', { status: 200 }); });
+    await logout();
+    expect(seen).toEqual([undefined, undefined]);
+  });
+
+  it('logout resolves and clears local state even when the revoke request never answers', async () => {
+    await saveTokens(stored());
+    await fake.chrome.storage.local.set({ emoteCache: { fetchedAt: 1 }, channels: {} });
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    expect(await logout()).toEqual({ status: 'loggedOut' });
+    expect(fake.local.tokens).toBeUndefined();
+    expect(fake.local.emoteCache).toBeUndefined();
+    expect(fake.local.channels).toBeUndefined();
+  });
+
+  it('each revoke request is aborted after 5 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      await saveTokens(stored());
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+      await logout();
+      const signals = fetchMock.mock.calls.map((c) => (c[1] as RequestInit).signal!);
+      expect(signals).toHaveLength(2);
+      vi.advanceTimersByTime(4_999);
+      expect(signals.every((s) => !s.aborted)).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(signals.every((s) => s.aborted)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('logout still clears everything when revoke fails', async () => {

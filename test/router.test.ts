@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChromeFake, type ChromeFake } from './chromeFake';
 import { saveTokens } from '../src/background/tokenStore';
-import { VALIDATE_URL } from '../src/config';
+import { TOKEN_URL, VALIDATE_URL } from '../src/config';
 
 let fake: ChromeFake;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -29,6 +29,7 @@ async function mockedWorker() {
     login: vi.fn(async () => LOGGED_IN),
     logout: vi.fn(async () => LOGGED_OUT),
     getSession: vi.fn(async () => LOGGED_IN),
+    getAccessToken: vi.fn(async () => 'tok'),
     validate: vi.fn(async () => LOGGED_IN),
     getEmotes: vi.fn(async () => ({ emotes: [], owners: {}, template: 't', fetchedAt: 1 })),
     resolveChannel: vi.fn(async () => ({ login: 'x', id: '1', displayName: 'X' })),
@@ -36,6 +37,7 @@ async function mockedWorker() {
   };
   vi.doMock('../src/background/auth', () => ({
     login: m.login, logout: m.logout, getSession: m.getSession, validate: m.validate,
+    getAccessToken: m.getAccessToken,
   }));
   vi.doMock('../src/background/helix', async () => ({
     ...(await vi.importActual<object>('../src/background/helix')),
@@ -136,6 +138,52 @@ describe('router', () => {
     m.getSession.mockRejectedValueOnce(new Error('boom'));
     expect(await fake.emitMessage({ type: 'session/get' })).toEqual({ ok: false, error: 'boom' });
     expect(await fake.emitMessage({ type: 'zzz' })).toEqual({ ok: false, error: 'Unknown request' });
+  });
+});
+
+describe('session/get', () => {
+  const expiring = () => saveTokens({
+    accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 1000, userId: '42', login: 'ben',
+  });
+  const tokenCalls = () => fetchMock.mock.calls.filter(([url]) => url === TOKEN_URL);
+
+  it('with a token near expiry whose refresh is refused, answers loggedOut', async () => {
+    await expiring();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === TOKEN_URL) await held; // the refresh answers only after session/get was asked
+      return new Response('{}', { status: url === TOKEN_URL ? 400 : 200 });
+    });
+    await import('../src/background/index');
+    const reply = fake.emitMessage({ type: 'session/get' });
+    await flush();
+    release();
+    expect(await reply).toEqual({ ok: true, value: LOGGED_OUT });
+    expect(fake.local.tokens).toBeUndefined();
+    expect(tokenCalls().length).toBeGreaterThan(0);
+  });
+
+  it('with a token near expiry whose refresh fails on the network, keeps the tokens and answers loggedIn', async () => {
+    await expiring();
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await import('../src/background/index');
+    expect(await fake.emitMessage({ type: 'session/get' })).toEqual({ ok: true, value: LOGGED_IN });
+    expect(fake.local.tokens).toBeDefined();
+  });
+
+  it('with a fresh token, answers from storage without a refresh', async () => {
+    await saveTokens({ accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600_000, userId: '42', login: 'ben' });
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ user_id: '42' }), { status: 200 }));
+    await import('../src/background/index');
+    expect(await fake.emitMessage({ type: 'session/get' })).toEqual({ ok: true, value: LOGGED_IN });
+    expect(tokenCalls()).toHaveLength(0);
+  });
+
+  it('with no tokens, answers loggedOut without calling fetch', async () => {
+    await import('../src/background/index');
+    expect(await fake.emitMessage({ type: 'session/get' })).toEqual({ ok: true, value: LOGGED_OUT });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

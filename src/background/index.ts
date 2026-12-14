@@ -1,7 +1,7 @@
 import { MAX_MESSAGE_LENGTH } from '../config';
 import type { Envelope, Request } from '../shared/messages';
-import type { SendResult } from '../shared/types';
-import { getSession, login, logout, validate } from './auth';
+import type { SendResult, Session } from '../shared/types';
+import { getAccessToken, getSession, login, logout, validate } from './auth';
 import { resolveChannel } from './channels';
 import { getEmotes } from './emoteCache';
 import { NotLoggedInError, sendChatMessage } from './helix';
@@ -18,9 +18,20 @@ function sendGuarded(broadcasterId: unknown, text: unknown): Promise<SendResult>
   return sendChatMessage(broadcasterId, text);
 }
 
+/**
+ * The stored session, after refreshing an access token that is expired or close to it, so a dead
+ * refresh token shows as logged out. A refresh that can't reach Twitch keeps the tokens: still loggedIn.
+ */
+async function currentSession(): Promise<Session> {
+  try {
+    await getAccessToken(); // returns the stored token without a request unless it is due a refresh
+  } catch { /* answer from storage */ }
+  return getSession();
+}
+
 export async function handle(req: Request): Promise<unknown> {
   switch (req?.type) {
-    case 'session/get': return getSession();
+    case 'session/get': return currentSession();
     case 'auth/login': return login();
     case 'auth/logout': return logout();
     case 'emotes/get':

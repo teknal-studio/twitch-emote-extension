@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChromeFake } from './chromeFake';
 import { saveTokens } from '../src/background/tokenStore';
-import { helixFetch, NotLoggedInError, sendChatMessage } from '../src/background/helix';
+import { helixFetch, NotLoggedInError, sendChatMessage, TwitchUnreachableError } from '../src/background/helix';
 import { HELIX_URL, TOKEN_URL, TWITCH_CLIENT_ID } from '../src/config';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+async function seedExpiring() {
+  await saveTokens({
+    accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 1000, userId: '42', login: 'ben',
+  });
+}
 
 async function seed() {
   await saveTokens({
@@ -52,6 +58,25 @@ describe('helixFetch', () => {
     expect((await helixFetch('/users')).status).toBe(401);
   });
 
+  it('throws TwitchUnreachableError when the token needs a refresh that fails on the network; tokens are kept', async () => {
+    await seedExpiring();
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(helixFetch('/users')).rejects.toBeInstanceOf(TwitchUnreachableError);
+    expect(await chrome.storage.local.get('tokens')).toHaveProperty('tokens');
+  });
+
+  it('throws TwitchUnreachableError when the refresh gets a 5xx', async () => {
+    await seedExpiring();
+    fetchMock.mockResolvedValue(json({}, 503));
+    await expect(helixFetch('/users')).rejects.toBeInstanceOf(TwitchUnreachableError);
+  });
+
+  it('throws NotLoggedInError when the refresh is refused (400) and the tokens are cleared', async () => {
+    await seedExpiring();
+    fetchMock.mockResolvedValue(json({}, 400));
+    await expect(helixFetch('/users')).rejects.toBeInstanceOf(NotLoggedInError);
+  });
+
   it('throws NotLoggedInError when there is no token, without calling fetch', async () => {
     installChromeFake();
     await expect(helixFetch('/users')).rejects.toBeInstanceOf(NotLoggedInError);
@@ -95,6 +120,12 @@ describe('sendChatMessage', () => {
   });
 
   it('a network failure gives Couldn\'t reach Twitch', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await sendChatMessage('99', 'hi')).toEqual({ ok: false, reason: "Couldn't reach Twitch" });
+  });
+
+  it("an expired token whose refresh fails on the network gives Couldn't reach Twitch, not Log in to send", async () => {
+    await seedExpiring();
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     expect(await sendChatMessage('99', 'hi')).toEqual({ ok: false, reason: "Couldn't reach Twitch" });
   });

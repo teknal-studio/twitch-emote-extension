@@ -56,6 +56,13 @@ describe('resolveChannel', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('returns null when the token refresh cannot reach Twitch', async () => {
+    await saveTokens({ accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 1000, userId: '42', login: 'ben' });
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await resolveChannel('https://twitch.tv/shroud')).toBeNull();
+    expect(fake.local.channels).toBeUndefined();
+  });
+
   it('returns null when logged out', async () => {
     installChromeFake();
     expect(await resolveChannel('https://twitch.tv/shroud')).toBeNull();

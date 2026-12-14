@@ -6,6 +6,7 @@ import { challengeFor, createVerifier, randomString } from './pkce';
 import { clearTokens, loadTokens, saveTokens, type Tokens } from './tokenStore';
 
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+const REVOKE_TIMEOUT_MS = 5_000;
 const LOGGED_OUT: Session = { status: 'loggedOut' };
 
 // The only module-level state: shared in-flight work. Everything else is in storage.
@@ -48,6 +49,7 @@ async function runLogin(): Promise<Session> {
 
   const params = new URL(redirected).searchParams;
   if (params.get('state') !== state) throw new Error('Login state mismatch');
+  if (params.has('error')) return LOGGED_OUT; // e.g. access_denied: the viewer cancelled on Twitch
   const code = params.get('code');
   if (!code) throw new Error('Twitch returned no authorization code');
 
@@ -156,21 +158,31 @@ export async function validate(): Promise<Session> {
   return getSession();
 }
 
+/** Best effort: never rejects, and gives up after REVOKE_TIMEOUT_MS. */
 async function revokeToken(token: string): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
   try {
     await fetch(REVOKE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: TWITCH_CLIENT_ID, token }),
+      signal: controller.signal,
     });
-  } catch { /* revoking is best effort */ }
+  } catch { /* revoking is best effort */ } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function logout(): Promise<Session> {
   const tokens = await loadTokens();
+  // Local state goes first, so a slow or failed revoke can't leave the viewer logged in here.
+  await clearTokens();
+  await chrome.storage.local.remove(['emoteCache', 'channels']);
   if (tokens) {
-    await revokeToken(tokens.accessToken);
+    // Started, not awaited. Twitch documents revoking access tokens; a refresh token may get a harmless 400.
+    void revokeToken(tokens.accessToken);
+    void revokeToken(tokens.refreshToken);
   }
-  await chrome.storage.local.remove(['tokens', 'emoteCache']);
   return LOGGED_OUT;
 }
