@@ -61,6 +61,53 @@ describe('getEmotes', () => {
     expect(list.template).toBe(TEMPLATE);
   });
 
+  it('stops after 50 pages and returns what was fetched', async () => {
+    route({
+      emotes: (p) => {
+        const n = Number(p.get('after') ?? '0');
+        return json({ data: [api(`${n}`)], template: TEMPLATE, pagination: { cursor: `${n + 1}` } });
+      },
+      users: noUsers,
+    });
+    const list = await getEmotes({});
+    expect(callsTo('/chat/emotes/user')).toHaveLength(50);
+    expect(list.emotes).toHaveLength(50);
+    expect(list.emotes.at(-1)?.id).toBe('49');
+  });
+
+  it('stops when a cursor repeats and returns what was fetched', async () => {
+    route({
+      emotes: (p) => p.get('after') === 'c1'
+        ? json({ data: [api('2')], template: TEMPLATE, pagination: { cursor: 'c1' } })
+        : json({ data: [api('1')], template: TEMPLATE, pagination: { cursor: 'c1' } }),
+      users: noUsers,
+    });
+    const list = await getEmotes({});
+    expect(callsTo('/chat/emotes/user')).toHaveLength(2);
+    expect(list.emotes.map((e) => e.id)).toEqual(['1', '2']);
+  });
+
+  it('concurrent calls that both need a refetch share one set of page requests', async () => {
+    route({
+      emotes: (p) => p.get('broadcaster_id')
+        ? json({ data: [api('9', '77')], template: TEMPLATE, pagination: {} })
+        : p.get('after') === 'c1'
+          ? json({ data: [api('2')], template: TEMPLATE, pagination: {} })
+          : json({ data: [api('1')], template: TEMPLATE, pagination: { cursor: 'c1' } }),
+      users: noUsers,
+    });
+    const [a, b, c] = await Promise.all([getEmotes({}), getEmotes({ force: true }), getEmotes({ broadcasterId: '77' })]);
+    const base = callsTo('/chat/emotes/user').filter(([u]) => !new URL(u as string).searchParams.has('broadcaster_id'));
+    expect(base).toHaveLength(2);
+    expect(callsTo('/chat/emotes/user')).toHaveLength(3);
+    expect(a.emotes.map((e) => e.id)).toEqual(['1', '2']);
+    expect(b.emotes.map((e) => e.id)).toEqual(['1', '2']);
+    expect(c.emotes.map((e) => e.id)).toEqual(['1', '2', '9']);
+    // Once settled, a later forced refresh fetches again.
+    await getEmotes({ force: true });
+    expect(callsTo('/chat/emotes/user')).toHaveLength(5);
+  });
+
   it('maps API fields to Emote and writes the EmoteList to emoteCache', async () => {
     route({
       emotes: () => json({ data: [api('1', '55', { emote_type: 'follower' })], template: TEMPLATE, pagination: {} }),

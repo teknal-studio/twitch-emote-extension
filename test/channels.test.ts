@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChromeFake, type ChromeFake } from './chromeFake';
 import { saveTokens } from '../src/background/tokenStore';
 import { resolveChannel } from '../src/background/channels';
@@ -31,7 +31,9 @@ describe('resolveChannel', () => {
       login: 'shroud', id: '7', displayName: 'Shroud',
     });
     expect(fetchMock.mock.calls[0][0]).toContain('/users?login=shroud');
-    expect(fake.local.channels).toEqual({ shroud: { login: 'shroud', id: '7', displayName: 'Shroud' } });
+    expect(fake.local.channels).toEqual({
+      shroud: { login: 'shroud', id: '7', displayName: 'Shroud', cachedAt: expect.any(Number) },
+    });
   });
 
   it('returns null when Twitch returns no user, and does not cache it', async () => {
@@ -54,6 +56,50 @@ describe('resolveChannel', () => {
     const again = await resolveChannel('https://twitch.tv/popout/shroud/chat');
     expect(again?.id).toBe('7');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('cache expiry', () => {
+    const DAY = 24 * 3_600_000;
+    const SHROUD = { login: 'shroud', id: '7', displayName: 'Shroud' };
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10 * DAY);
+      fetchMock.mockResolvedValue(json({ data: [{ id: '8', login: 'shroud', display_name: 'Shroud2' }] }));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('stores cachedAt with the entry and returns the channel without it', async () => {
+      expect(await resolveChannel('https://twitch.tv/shroud')).toEqual({ login: 'shroud', id: '8', displayName: 'Shroud2' });
+      expect((fake.local.channels as Record<string, { cachedAt: number }>).shroud.cachedAt).toBe(10 * DAY);
+    });
+
+    it('serves an entry under 24 hours old from storage', async () => {
+      fake.local.channels = { shroud: { ...SHROUD, cachedAt: Date.now() - DAY + 1 } };
+      expect(await resolveChannel('https://twitch.tv/shroud')).toEqual(SHROUD);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('re-fetches an entry 24 hours old or older', async () => {
+      fake.local.channels = { shroud: { ...SHROUD, cachedAt: Date.now() - DAY } };
+      expect((await resolveChannel('https://twitch.tv/shroud'))?.id).toBe('8');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-fetches an entry without cachedAt', async () => {
+      fake.local.channels = { shroud: SHROUD };
+      expect((await resolveChannel('https://twitch.tv/shroud'))?.id).toBe('8');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('an entry cached now expires once 24 hours pass', async () => {
+      await resolveChannel('https://twitch.tv/shroud');
+      vi.advanceTimersByTime(DAY - 1);
+      await resolveChannel('https://twitch.tv/shroud');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await resolveChannel('https://twitch.tv/shroud');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('returns null when the token refresh cannot reach Twitch', async () => {

@@ -5,6 +5,10 @@ import { helixFetch, NotLoggedInError } from './helix';
 const KEY = 'emoteCache';
 const MAX_AGE_MS = 3_600_000;
 const OWNER_CHUNK = 100;
+const MAX_PAGES = 50;
+
+// Shared in-flight base fetch per user, so concurrent refetches make one set of page requests.
+const loadsInFlight = new Map<string, Promise<EmoteList>>();
 
 interface StoredCache { userId: string; list: EmoteList; }
 
@@ -48,12 +52,16 @@ async function fetchAllPages(userId: string): Promise<{ emotes: Emote[]; templat
   const emotes: Emote[] = [];
   let template = '';
   let after: string | undefined;
-  do {
+  const seen = new Set<string>();
+  // Bounded: at most MAX_PAGES requests, and a cursor that repeats ends the walk.
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
     const page = await fetchPage(userId, undefined, after);
     emotes.push(...page.emotes);
     template = page.template || template;
     after = page.cursor;
-  } while (after);
+    if (after === undefined || seen.has(after)) break;
+    seen.add(after);
+  }
   return { emotes, template };
 }
 
@@ -86,6 +94,15 @@ async function loadFresh(userId: string): Promise<EmoteList> {
   return list;
 }
 
+function loadShared(userId: string): Promise<EmoteList> {
+  let load = loadsInFlight.get(userId);
+  if (!load) {
+    load = loadFresh(userId).finally(() => { loadsInFlight.delete(userId); });
+    loadsInFlight.set(userId, load);
+  }
+  return load;
+}
+
 async function withFollowerEmotes(list: EmoteList, userId: string, broadcasterId: string): Promise<EmoteList> {
   try {
     const page = await fetchPage(userId, broadcasterId);
@@ -110,7 +127,7 @@ export async function getEmotes(opts: { broadcasterId?: string; force?: boolean 
     list = cached;
   } else {
     try {
-      list = await loadFresh(session.userId);
+      list = await loadShared(session.userId);
     } catch (error) {
       if (error instanceof NotLoggedInError || cached === undefined) throw error;
       list = cached;

@@ -8,4 +8,9 @@ describe('emoteImageUrl', () => {
     expect(emoteImageUrl('7', true, 'light'))
       .toBe('https://static-cdn.jtvnw.net/emoticons/v2/7/animated/light/2.0');
   });
+
+  it('encodes the id so it stays one path segment', () => {
+    expect(emoteImageUrl('a/b?c', false, 'dark'))
+      .toBe('https://static-cdn.jtvnw.net/emoticons/v2/a%2Fb%3Fc/static/dark/2.0');
+  });
 });
