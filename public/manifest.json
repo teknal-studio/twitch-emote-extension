@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Emote Combos for Twitch",
+  "version": "0.1.0",
+  "description": "Save Twitch emote combos and send or copy them from the toolbar.",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlndX25JJPh0DmDKsJ6vGiHAp3AfdVOQ5Ks3HFBUv16t7zhcFRtdMOv9XWDGVw+H0D0XM40y+dJTbOY0SP0j7a2yDrQidLOSQn1wH9uQQe18oTAlrsx1A8YVZ+/QMyFwuoOljEGw6jaw9MLr5fknWTITieeFvClWqjx3tgSvFgK6QUPO4BPJ5LJEmp40Ia2FwcwLUV1ZTHC0cL5A6OGqb3nwpLnrFe0E/vnFHpbgG4KDRZo//g2VqGgM/StSdO/QqCjgqrIue1C2DmVcFspw4tFseKUYhhxTD/Ggsy/CDBrIp0LvAMpFnlbysHoww5nWB4W8b9NdIoU7gklE4MasWcwIDAQAB",
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "identity",
+    "storage",
+    "activeTab",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://api.twitch.tv/*",
+    "https://id.twitch.tv/*"
+  ]
+}
