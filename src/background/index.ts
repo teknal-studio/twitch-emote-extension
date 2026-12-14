@@ -23,8 +23,14 @@ async function readBody(response: Response): Promise<unknown> {
   try { return JSON.parse(text); } catch { return text; }
 }
 
-let accessToken: string | undefined;
-let userId: string | undefined;
+// Kept in chrome.storage.session (memory only, cleared when Chrome closes) so a
+// worker restart between login and send doesn't lose the proof login.
+async function loadAuth(): Promise<{ accessToken?: string; userId?: string }> {
+  const { proofAuth } = await chrome.storage.session.get('proofAuth');
+  return (proofAuth as { accessToken?: string; userId?: string } | undefined) ?? {};
+}
+
+let loginInFlight: Promise<unknown> | null = null;
 
 async function proofLogin() {
   const verifier = createVerifier();
@@ -61,14 +67,15 @@ async function proofLogin() {
   });
   const tokenBody = await readBody(tokenResponse);
   const token = (tokenBody as { access_token?: string } | null)?.access_token;
-  accessToken = token;
 
   let validateBody: unknown = null;
+  let userId: string | undefined;
   if (token) {
     const validateResponse = await fetch(VALIDATE_URL, { headers: { Authorization: `OAuth ${token}` } });
     validateBody = await readBody(validateResponse);
     userId = (validateBody as { user_id?: string } | null)?.user_id;
   }
+  await chrome.storage.session.set({ proofAuth: { accessToken: token, userId } });
   return {
     redirectUri,
     token: { status: tokenResponse.status, body: redactTokens(tokenBody) },
@@ -77,6 +84,7 @@ async function proofLogin() {
 }
 
 async function helix(path: string, init: RequestInit = {}) {
+  const { accessToken } = await loadAuth();
   if (!accessToken) throw new Error('Not logged in');
   return fetch(`${HELIX_URL}${path}`, {
     ...init,
@@ -89,6 +97,7 @@ async function helix(path: string, init: RequestInit = {}) {
 }
 
 async function proofSend(login: string, text: string) {
+  const { userId } = await loadAuth();
   if (!userId) throw new Error('Not logged in');
   const userResponse = await helix(`/users?login=${encodeURIComponent(login)}`);
   const userBody = await readBody(userResponse);
@@ -103,11 +112,27 @@ async function proofSend(login: string, text: string) {
   return { send: { status: sendResponse.status, body: await readBody(sendResponse) } };
 }
 
+// The popup closes as soon as the Twitch window takes focus, so every result is
+// also saved for the popup to show when it is reopened.
+async function record(label: string, work: Promise<unknown>) {
+  let result: unknown;
+  try { result = await work; } catch (error) {
+    result = { error: error instanceof Error ? error.message : String(error) };
+  }
+  await chrome.storage.session.set({ proofResult: { label, at: new Date().toISOString(), result } });
+  return result;
+}
+
 chrome.runtime.onMessage.addListener((message: ProofMessage, _sender, sendResponse) => {
-  const work = message.type === 'proof/login' ? proofLogin()
-    : message.type === 'proof/send' ? proofSend(message.login, message.text)
-    : null;
-  if (!work) return false;
-  work.then(sendResponse, (error: Error) => sendResponse({ error: error.message }));
-  return true;
+  if (message.type === 'proof/login') {
+    // Chrome allows one web auth flow at a time: share the one in flight.
+    loginInFlight ??= record('login', proofLogin()).finally(() => { loginInFlight = null; });
+    loginInFlight.then(sendResponse);
+    return true;
+  }
+  if (message.type === 'proof/send') {
+    record(`send to ${message.login}`, proofSend(message.login, message.text)).then(sendResponse);
+    return true;
+  }
+  return false;
 });
