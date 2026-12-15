@@ -150,6 +150,24 @@ export function useEmotes(session: Session | null, channel: Channel | null, onLo
   return { ...state, loading, error, refresh };
 }
 
+/**
+ * True once the page's load event has fired. Chrome keeps the toolbar popup hidden until then, and a
+ * remote image requested earlier delays the event: one stalled image would keep the popup from opening.
+ */
+export function usePageLoaded(): boolean {
+  const [loaded, setLoaded] = useState(() => document.readyState === 'complete');
+
+  useEffect(() => {
+    if (loaded) return;
+    const done = () => setLoaded(true);
+    if (document.readyState === 'complete') { done(); return; } // it fired before this effect ran
+    window.addEventListener('load', done);
+    return () => window.removeEventListener('load', done);
+  }, [loaded]);
+
+  return loaded;
+}
+
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /** Follows the system colour scheme; dark when it can't be read. */
