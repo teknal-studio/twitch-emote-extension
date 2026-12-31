@@ -5,7 +5,7 @@ import type { Combo, SendResult } from '../shared/types';
 import { Builder } from './Builder';
 import { ComboList } from './ComboList';
 import { useChannel, useCombos, useEmotes, useSession, useTheme } from './hooks';
-import { GearIcon, PlusIcon } from './icons';
+import { GearIcon, HeartIcon, PlusIcon } from './icons';
 import { Settings } from './Settings';
 
 export type Screen = 'list' | 'builder' | 'settings';
@@ -66,6 +66,10 @@ export function App() {
           <button type="button" class="btn btn-accent" onClick={() => openBuilder(null)}>
             <PlusIcon />New Combo
           </button>
+          <a class="btn btn-icon" href="https://ko-fi.com/teknal?ref=twitch-emote-extension-menubar"
+            target="_blank" rel="noopener noreferrer" aria-label="Buy TEKNAL a coffee" title="Buy TEKNAL a coffee">
+            <HeartIcon />
+          </a>
           <button type="button" class="btn btn-icon" aria-label="Settings" title="Settings"
             onClick={() => setScreen('settings')}><GearIcon /></button>
         </div>

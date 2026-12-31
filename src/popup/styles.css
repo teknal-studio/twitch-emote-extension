@@ -501,6 +501,7 @@ body { width: 380px; height: 560px; overflow: hidden; }
 .settings { padding: 16px; }
 .settings-account { margin: 0 0 16px; }
 .settings-section { margin-bottom: 16px; }
+.settings-link { color: var(--highlight); text-decoration: underline; }
 .settings-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .settings-note:empty { margin: 0; }
 .settings-error { margin: 4px 0 0; color: var(--danger); font-size: 12px; }
