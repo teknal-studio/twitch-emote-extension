@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { installChromeFake, type ChromeFake } from './chromeFake';
 import { App } from '../src/popup/App';
 import { saveCombo } from '../src/shared/comboStore';
@@ -60,6 +60,7 @@ describe('App', () => {
     await screen.findByRole('button', { name: 'Log in with Twitch' });
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(container.textContent).toBe('Log in with Twitch');
+    expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('banner')).toBeNull();
@@ -109,6 +110,17 @@ describe('App', () => {
     expect(await screen.findByText('hype')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Log in with Twitch' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('links to Ko-fi from the signed-in header with the menu bar referral', async () => {
+    route({ session: LOGGED_IN });
+    render(<App />);
+    const header = await screen.findByRole('banner');
+    const link = within(header).getByRole('link', { name: 'Buy TEKNAL a coffee' });
+    expect(link.title).toBe('Buy TEKNAL a coffee');
+    expect(link.getAttribute('href')).toBe('https://ko-fi.com/teknal?ref=twitch-emote-extension-menubar');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('before session/get answers, renders nothing (no flash of the login button)', async () => {

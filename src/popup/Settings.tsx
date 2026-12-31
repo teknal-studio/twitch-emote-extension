@@ -69,6 +69,10 @@ export function Settings({
           <button type="button" class="btn btn-quiet" onClick={logout} disabled={loggingOut}>Log out</button>
           {error && <p role="alert" class="settings-error">Couldn't log out. Try again.</p>}
         </section>
+        <a class="settings-link" href="https://ko-fi.com/teknal?ref=twitch-emote-extension-settings"
+          target="_blank" rel="noopener noreferrer">
+          Buy TEKNAL a coffee
+        </a>
       </main>
     </div>
   );

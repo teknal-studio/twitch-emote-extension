@@ -18,6 +18,15 @@ describe('Settings', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
   });
 
+  it('shows a coffee link with the Settings referral', () => {
+    renderSettings();
+    const link = screen.getByRole('link', { name: 'Buy TEKNAL a coffee' });
+    expect(link.textContent).toBe('Buy TEKNAL a coffee');
+    expect(link.getAttribute('href')).toBe('https://ko-fi.com/teknal?ref=twitch-emote-extension-settings');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
   it('Back calls onBack', () => {
     const onBack = vi.fn();
     renderSettings({ onBack });
